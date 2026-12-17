@@ -107,6 +107,19 @@ xcrlf:	jmp	$-$
 conoutx: jmp	$-$
 getmemseg: jmp	$-$
 ;
+; MXDisk protects the saved caller while BDOS runs in bank zero.
+; Return its physical bank in A, or zero for normal XIOS selection.
+; Preserve C (write type). PASS$ARECORD supplies BDE after this call.
+dmabank:
+	call getmemseg! ora a! rz
+	call rlradr
+	lxi d,msegtbl-rlros-1! dad d	; NMBSEGS precedes the table
+	cmp m! jnc nodma
+	add a! add a! adi 4	; descriptor byte 3, relative to NMBSEGS
+	mov e,a! dad d		; D is still zero
+	mov a,m! ret
+nodma:	xra a! ret
+;
 ;************************************************
 ;*                                              *
 ;************************************************

@@ -1,12 +1,46 @@
 ; Fixed native BIOS entries in the absolute CP/M-86 CMD code group.
 ; Jump slots are three bytes wide. DS=CS on entry; callers save guest
-; registers. The 8080 code sees only its standard BIOS interface.
+; registers. IRQ0 may call bkuser with a guest DS. Only the dispatcher
+; changes the saved CALLN frame.
 mpm	equ	1		; Select the native disk and console interfaces.
 editorg equ	0900h
+bnkorg	equ	0e00h
+clkorg	equ	1000h
+dskorg	equ	1400h
 hdorg	equ	1c00h
+bootorg equ	2500h
 vidorg	equ	3000h
+payload equ	3b00h
 	org	editorg
 editkey:
+	org	bnkorg
+bkinit:				; AX = system segment, clear private banks
+	org	bnkorg+3
+bkget:				; ES = active segment, preserves flags
+	org	bnkorg+6
+bkpick:				; CL = bank -> AX = new segment, CF on error
+	org	bnkorg+9
+bkwarm:				; publish warm boot jump (clobbers DS)
+	org	bnkorg+12
+bkuser:				; AX = segment -> CF clear for active user only
+	org	bnkorg+15
+bkdma:				; CH bank, BX directory, DI DMA -> DX segment or CF
+	org	clkorg
+clkrtc:				; seed XDOS time before installing IRQ0
+	org	clkorg+3
+clkirq:				; ES = 0, interrupts disabled
+	org	clkorg+6
+clksvc:				; AL = nstart, nstop or nflag
+	org	clkorg+9
+clkdue:				; ZF set when no tick is due
+	org	dskorg
+dskini:				; discover drives and install ROM parameter table
+	org	dskorg+3
+dskclr:				; invalidate the read cache
+	org	dskorg+6
+dskio:				; AL = nsel through nwrit
+	org	dskorg+9
+dskdma:				; AL = nget or nsend
 	org	hdorg
 hdmount:
 	org	hdorg+3

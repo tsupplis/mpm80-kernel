@@ -1,5 +1,18 @@
+; 8080 addresses shared by the installer, native services and guest.
+sysbas  equ 08300h
+xdbase  equ 0c700h
+xbuf    equ 0e100h
+concod  equ 0ef00h
+bdwork  equ 0f400h
+xiostb  equ 0f500h
+tmpdat  equ 0f600h
 ; XIOS calls the resident CBIOS in the top 2 KiB of the 8080 bank.
 biobase equ 0f800h
+; Extended CBIOS entries above the two hard disk allocation vectors.
+biosini equ biobase+780h
+tryrd   equ biosini+3
+trywr   equ tryrd+3
+editln  equ trywr+3
 ; Dual-console XIOS and its XIDLE vector, also the IRQ0 return.
-dualbas equ 0c200h
+dualbas equ 0c300h
 slicept equ dualbas+48h

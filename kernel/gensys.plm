@@ -997,6 +997,7 @@ $include (sysdat.lit)
   setup$system$dat:
     procedure;
       declare (i,j,ok) byte;
+      declare share$page boolean;
       call get$default$file;
       ok = false;
       do while not ok;
@@ -1085,6 +1086,9 @@ $include (sysdat.lit)
         call dsply$hex$high$adr (mem$top);
         call dsply$hex$adr (0100h);
 
+        /* Two 64-byte TMP slots occupy the lower half of one page.
+           Two 64-byte system call stacks grow down from its end. */
+        share$page = sys$call$stks and (nmb$cns = 2) and (nmb$mem$seg = 2);
         i = mem$top;
         if nmb$cns <> 0 then
         do;
@@ -1094,7 +1098,9 @@ $include (sysdat.lit)
           if nmb$cns > 4
             then i = i - 1;
           call dsply$hex$high$adr (i);
-          call dsply$hex$high$adr (shr(nmb$cns+3,2));
+          if share$page
+            then call dsply$hex$adr (128);
+            else call dsply$hex$high$adr (shr(nmb$cns+3,2));
           tmpd$base = i;
         end;
 
@@ -1102,14 +1108,23 @@ $include (sysdat.lit)
         do;
           call print$console$buffer (.(0dh,0ah,
             ' USERSYS STK','$'));
+          if share$page then i = i + 1;
           do j = 0 to nmb$mem$seg-1;
             user$stacks(j) = double(i)*256 - double(j)*64;
           end;
           i = i - 1;
           if nmb$mem$seg > 4
             then i = i - 1;
-          call dsply$hex$high$adr (i);
-          call dsply$hex$high$adr (shr(nmb$mem$seg+3,2));
+          if share$page then
+          do;
+            call dsply$hex$adr (double(i)*256 + 128);
+            call dsply$hex$adr (128);
+          end;
+          else
+          do;
+            call dsply$hex$high$adr (i);
+            call dsply$hex$high$adr (shr(nmb$mem$seg+3,2));
+          end;
         end;
         call print$console$buffer (.(0dh,0ah,
           ' XIOSJMP TBL','$'));
@@ -1125,37 +1140,12 @@ $include (sysdat.lit)
           then nmb$mem$seg = nmb$mem$seg + 1;
         call crlf;
       end; /* of do while not ok */
-      /* Fill system data page to top of memory */
-      do cur$base = mem$top to 0ffh;
+      /* Reserve the accepted layout once, from XIOSJMP through
+         the TMP descriptors, user stacks, SYSDAT and reserved area. */
+      do cur$base = xios$jmp$tbl$base to 0ffh;
         call set$bit (0,cur$base);
       end;
-      cur$base = mem$top;
-      /* Fill tmpd.dat region */
-      if nmb$cns <> 0 then
-      do;
-        cur$base = cur$base - 1;
-        call set$bit (0,cur$base);
-        if nmb$cns > 4 then
-        do;
-          cur$base = cur$base - 1;
-          call set$bit (0,cur$base);
-        end;
-      end;
-      /* Fill usersys.stk region */
-      if sys$call$stks then
-      do;
-        cur$base = cur$base - 1;
-        call set$bit (0,cur$base);
-        if nmb$mem$seg > 4 then
-        do;
-          cur$base = cur$base - 1;
-          call set$bit (0,cur$base);
-        end;
-      end;
-      /* Fill xiosjmp.tbl page */
-      cur$base = cur$base - 1;
-      call set$bit (0,cur$base);
-      xios$jmp$tbl$base = cur$base;
+      cur$base = xios$jmp$tbl$base;
     end setup$system$dat;
 
   setup$MPM$sys:

@@ -88,7 +88,7 @@ def check(folder):
         screen = con.wait('0A>', at_cursor=True)
         assert 'SPIN complete' not in screen and 'SPIN damaged' not in screen, screen
         con.command('ver80')
-        con.wait('TPA Limit (0xC1FD)', prompt=True)
+        con.wait('TPA Limit (0xC2FD)', prompt=True)
         print('PASS cross-console ABORT freed the bank and restored the prompt', flush=True)
         select(1)
         con.command('user 0')
@@ -121,6 +121,16 @@ def check(folder):
         print('PASS EDIX edited and saved while the other bank progressed', flush=True)
         con.command('spin')
         con.wait('SPIN running', at_cursor=True)
+        # Both SPIN instances leave the last 256 TPA bytes free. Give
+        # each a different pattern up to, but excluding, its XBDOS jump.
+        patterns = {'1000': bytes(range(256)), '2000': bytes(reversed(range(256)))}
+        for seg, data in patterns.items():
+            limit = time.monotonic() + 3
+            assert con.read(f'{seg}:6', 2, limit) == b'\xfd\xc2'
+            (folder / 'pattern.bin').write_bytes(data)
+            con.send(f'load "pattern.bin" bin {seg}:c1fd')
+            assert con.read(f'{seg}:c1fd', 256, limit) == data
+
         for n in (0, 1) * 4:
             select(n)
             a = counters()
@@ -128,6 +138,9 @@ def check(folder):
             b = counters()
             assert all(x < y < ITERATIONS for x, y in zip(a, b)), (a, b)
         print('PASS two CPU loops advanced across eight console switches', flush=True)
+        for seg, data in patterns.items():
+            assert con.read(f'{seg}:c1fd', 256, time.monotonic() + 3) == data, seg
+        print('PASS both banks retained distinct data through C2FCh', flush=True)
 
         limit = time.monotonic() + 35
         while time.monotonic() < limit:

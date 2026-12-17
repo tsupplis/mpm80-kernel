@@ -9,7 +9,7 @@ GENCMD ?= cpm86_gencmd
 .DELETE_ON_ERROR:
 all: mpm.sys boot.bin loader.bin
 
-v20bios.hex xios.hex: map80.lib
+v20bios.hex xios.hex: map80.lib svc80.lib
 pcvideo.h86: profile.lib
 %.hex: %.asm Makefile ../dev/mac80.com
 	$(RM) $@
@@ -20,8 +20,12 @@ pcvideo.h86: profile.lib
 %.com: %.hex Makefile
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
-mpm80.h86: layout.lib map80.lib pcdisks.lib pcio.lib
-pchdisk.h86 pcvideo.h86 lineedit.h86: pcio.lib
+NATIVE = lineedit.h86 pcbank.h86 pcclock.h86 pcdisk.h86 pchdisk.h86 mpm80.h86 pcvideo.h86
+$(NATIVE): pcio.lib
+mpm80.h86 pcbank.h86 pcclock.h86: map80.lib
+mpm80.h86 pcclock.h86 pcdisk.h86: svc80.lib
+pcbank.h86 pcclock.h86: layout.lib
+pcdisk.h86: pcdisks.lib
 %.h86: %.a86 Makefile
 	$(RM) $@
 	$(ASM86) $*
@@ -60,6 +64,9 @@ $(MPM_OBJ)/bnkbdos.asm: bnkbdos1.asm bdos30.asm | $(MPM_OBJ)
 $(MPM_OBJ)/%.asm: %.asm | $(MPM_OBJ)
 	cp $< $@
 
+$(MPM_OBJ)/map80.lib: map80.lib | $(MPM_OBJ)
+	cp $< $@
+$(MPM_OBJ)/tmpsub.rel: $(MPM_OBJ)/map80.lib
 $(MPM_OBJ)/%.rel: $(MPM_OBJ)/%.asm Makefile
 	cd $(MPM_OBJ) && $(TNYLPO) -n ../../../dev/rmac80.com $*
 	test -s $@
@@ -79,7 +86,7 @@ $(filter %.spr,$(MPM_INPUTS)): Makefile
 	    $(TNYLPO) ../../../dev/link80.com '$(@F)=$(subst $(space),$(comma),$(basename $(notdir $(filter %.rel,$^))))[os]' <> $(@F).in; }
 	test -s $@
 
-# The partial copy ranges in mpm80.a86 depend on this XDOS/RESBDOS
+# The partial copy ranges in pcbank.a86 depend on this XDOS/RESBDOS
 # layout. Fall back to copying all common memory if either module changes.
 COMMON_SHA = 2a7727ba674755471f6ed4370e9d7d510a6744afa64cba53888ad657ee74cc4d
 layout.lib: $(MPM_OBJ)/xdos.spr $(MPM_OBJ)/resbdos.spr Makefile
@@ -106,9 +113,11 @@ rsp:
 $(RSP_FILES): | rsp
 	test -s $@
 
-# Two TMPs, two application banks and common memory starting at C200h.
-SEGMENTS = y 2 c2 n y y y y '' '00,c2,00,01' '00,c2,00,02' y
-$(MPM_OBJ)/mpm.sys: $(RSP_FILES) $(MPM_INPUTS) $(MPM_OBJ)/bnkxios.spr Makefile
+# Two TMPs, two application banks and common memory starting at C300h.
+COMMON_PAGE := $(shell awk '{sub(/\r$$/,"")} $$1=="dualbas" && $$3 ~ /^0[0-9a-fA-F][0-9a-fA-F]00h$$/ {print substr($$3,2,2)}' map80.lib)
+SEGMENTS = y 2 $(COMMON_PAGE) n y y y y '' '00,$(COMMON_PAGE),00,01' '00,$(COMMON_PAGE),00,02' y
+$(MPM_OBJ)/mpm.sys: $(RSP_FILES) $(MPM_INPUTS) $(MPM_OBJ)/bnkxios.spr map80.lib Makefile
+	test -n "$(COMMON_PAGE)"
 	$(RM) $@ $(@D)/system.dat
 	cp $(RSP_FILES) $(@D)/
 	cd $(@D) && printf '%s\n' f7 2 1 6 y n '#18' a a '#8' '#16' '#8' '#16' $(SEGMENTS) | \
@@ -123,15 +132,16 @@ $(MPM_OBJ)/system.bin: $(MPM_OBJ)/mpm.sys Makefile
 	    my $$size = (0xf8 - $$s[16])*256; \
 	    die "GENSYS layout incompatible with mpm80.a86\n" unless \
 	      length($$_) >= 256 && length($$_) <= $$size && length($$_) == 128 * unpack("x120v", $$_) && \
-	      "@s[0,1,4,5,11,13,16,20,21,22,23]" eq "247 2 255 0 198 194 130 0 194 0 1" && \
-	      "@s[15,24,25,26,27,122,124,125,248,249,254,255]" eq "3 0 194 0 2 18 194 3 2 134 0 195"; \
+	      "@s[0,1,3,4,5,7,8,11,13,16,20,21,22,23]" eq "247 2 255 255 0 245 233 199 195 131 0 195 0 1" && \
+	      "@s[15,24,25,26,27,122,124,125,248,249,254,255]" eq "3 0 195 0 2 18 195 3 2 135 0 196" && \
+	      "@s[80,81,82,83,243]" eq "0 247 192 246 246"; \
 	    my $$data = substr($$_,0,256,""); \
 	    my $$img = ("\0" x ($$size - 256 - length($$_))) . join("",reverse unpack("(a128)*", $$_)) . $$data; \
 	    die "Invalid XIOS or XDOS vector\n" unless substr($$img,($$s[13]-0xf8)*256,3) eq pack("C3",0xc3,0x4b,$$s[13]) && \
-	      substr($$img,-0x3200,1) eq "\xc3"; print $$img' $< > $@
-	test $$(wc -c < $@) -eq 30208
+	      substr($$img,($$s[11]-0xf8)*256,1) eq "\xc3"; print $$img' $< > $@
+	test $$(wc -c < $@) -eq 29952
 
-mpm80k.h86: lineedit.h86 mpm80.h86 pcvideo.h86 pchdisk.h86 ../tools/build_kernel_hex.py
+mpm80k.h86: $(NATIVE) ../tools/build_kernel_hex.py
 	python3 ../tools/build_kernel_hex.py $(filter %.h86,$^) > $@
 
 # Append the MP/M image at native offset 3B00h.
@@ -146,7 +156,7 @@ mpm.sys: mpm80k.h86 v20bios.com $(MPM_OBJ)/system.bin Makefile
 	    my $$paras = (length($$cmd)-128)/16; \
 	    substr($$cmd,1,2) = substr($$cmd,5,2) = pack("v",$$paras); \
 	    print $$cmd' $(basename $<).cmd v20bios.com $(filter %/system.bin,$^) > $@
-	test $$(wc -c < $@) -eq 45440
+	test $$(wc -c < $@) -eq 45184
 
 check: all
 	shasum -a 256 -c boot.sha

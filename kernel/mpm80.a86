@@ -2,19 +2,14 @@
 ; The native image starts with the CBIOS and holds the GENSYS payload
 ; at 3B00h. Install it in bank zero above the two application banks.
 	cseg
-	include layout.lib
 	include map80.lib
+	include svc80.lib
 	include pcio.lib
-trkseg	equ	0500h
-trkbuf	equ	(trkseg-0051h)*16
-mpmbase	equ	08200h
-xdos	equ	0c600h
-payload	equ	03b00h
-	org	2500h
+	org	bootorg
 entry:	cli
 	mov	ax,cs
 	mov	ss,ax
-	mov	sp,2500h
+	mov	sp,bootorg
 	mov	ds,ax
 	sti
 	cld
@@ -42,41 +37,41 @@ halt:	sti
 memory:	sub	ax,64
 	mov	cl,6
 	shl	ax,cl
-	mov	bank,ax
-	mov	rootseg,ax
-	call	eraseall
-	call	drivecount
-	mov	nfloppy,al
-	call	initdpt
-	mov	es,bank
+	call	bkinit
+	call	dskini
+	call	bkget
 	cld
 	mov	si,payload
-	mov	di,mpmbase
-	mov	cx,biobase-mpmbase
+	mov	di,sysbas
+	mov	cx,biobase-sysbas
 	rep	movsb
 	xor	si,si
 	mov	cx,0ffffh-biobase+1
 	rep	movsb
 	xor	di,di
 	xor	ax,ax
-	mov	cx,mpmbase/2
+	mov	cx,sysbas/2
 	rep	stosw
-	call	initrtc
+	call	clkrtc
+	call	bkget
+	mov	dx,es
 	xor	ax,ax
 
 ; BRKEM enters XDOS directly. Its first instructions install the
 ; system stack. CALLN 82h continues to serve the CBIOS at F800h.
 	mov	es,ax
 	cli
-	mov	es:word ptr .200h,xdos
-	mov	ax,bank
-	mov	es:word ptr .202h,ax
-	mov	es:word ptr .208h,offset trap
-	mov	es:word ptr .20ah,cs
-	call	settick
+	mov	es:word ptr .200h,xdbase
+	mov	es:word ptr .202h,dx
+	mov	bx,natint*4
+	mov	es:word ptr [bx],offset trap
+	mov	es:word ptr 2[bx],cs
+	call	clkirq
 	sti
 	call	vidinit
-	mov	ds,bank
+	call	bkget
+	push	es
+	pop	ds
 	db	0fh,0ffh,80h
 	jmps	halt
 
@@ -97,31 +92,28 @@ trap:	sti
 	push	cs
 	pop	ds
 	cld
-	cmp	al,15
-	jb	normal
-	je	banksel
-	cmp	al,16
-	jne	services
-	call	warmvec
-	jmps	done
-services:
-	cmp	al,20
-	jne	clocksvc
-	mov	es,bank
-	call	editkey
-	jmps	done
-clocksvc:
-	cmp	al,19
-	ja	reject
-	call	timesvc
-	jmps	done
-normal:
-	cmp	al,2
+	cmp	al,nstat
+	je	status
+	cmp	al,nkey
+	je	conin
+	cmp	al,nput
+	je	conout
+	cmp	al,nsel
 	jb	reject
-	cmp	al,14
-	ja	reject
-	call	status
-	jmps	done
+	cmp	al,nwrit
+	jbe	disk
+	cmp	al,nbank
+	je	select
+	cmp	al,nwarm
+	je	warm
+	cmp	al,nflag
+	jbe	clock
+	cmp	al,nedit
+	je	editor
+	cmp	al,nsend
+	jbe	record
+	cmp	al,nputy
+	je	putyield
 reject:	mov	al,1
 done:	pop	di
 	pop	si
@@ -133,754 +125,47 @@ done:	pop	di
 	pop	ds
 	iret
 
-common	equ	dualbas
-rootseg dw	0
-; Bank zero already holds the installed image. Seed the other banks
-; on first use, after XDOS has patched its dispatch and XIOS vectors.
-seeded	db	fastcopy,0,0
+status:	call	vidstat
+	jmps	done
+conin:	call	dskclr
+	call	vidkey
+	jmps	done
+conout:	call	vidput
+	jmps	done
+disk:	call	dskio
+	jmps	done
+warm:	call	bkwarm
+	jmps	done
+clock:	call	clksvc
+	jmps	done
+editor:	call	bkget
+	call	editkey
+	jmps	done
+record:	call	dskdma
+	jmps	done
 
-; Clear the two private banks before first use. Bank zero is the highest
-; 64 KiB. The two lower banks start above the boot image and PC buffers.
-eraseall:
-	mov	dx,ax
-	mov	bx,2
-erase:	sub	dx,1000h
-	mov	es,dx
-	xor	di,di
-	xor	ax,ax
-	mov	cx,8000h
-	rep	stosw
-	dec	bx
-	jnz	erase
-	ret
-
-; XIOS SELMEM supplies the bank in CL. Each bank has its own 64 KiB
-; real-mode segment. The native stack is outside all three banks.
 ; At SP are DI SI DX CX BX BP ES DS, then CALLN's IP CS FLAGS.
-; IRET must resume with both instruction and data segments switched.
-banksel:
-	cmp	cl,2
-	ja	reject
-	xor	ch,ch
-	mov	bx,cx
-	mov	dx,cx
-	mov	cl,12
-	shl	bx,cl
-	mov	ax,rootseg
-	sub	ax,bx
-	cmp	ax,bank
-	je	done
-	mov	es,ax
-	mov	bx,dx
-	mov	ds,bank
-	mov	si,common
-	mov	di,si
-	cmp	seeded[bx],0
-	jne	refresh
-	mov	seeded[bx],fastcopy
-	mov	cx,(0ffffh-common+1)/2
-	rep	movsw
-	jmps	resume
-
-; For the verified layout copy 7.5 KiB instead of the full 15.5 KiB.
-; Skip XIOS (C2), XDOS code (C7-DF), BDOS console code
-; (EE-F2) and the XIOS jump table (F4). The C6 page includes the
-; process stacks overlaid on INIT. E0 contains the banked XDOS buffer.
-refresh:
-	mov	si,common+100h	; resident process pages through XDOS stacks
-	mov	di,si
-	mov	cx,(0c700h-common-100h)/2
-	rep	movsw
-	mov	si,0e000h
-	mov	di,si
-	mov	cx,(0ee00h-0e000h)/2
-	rep	movsw
-	mov	si,0f300h
-	mov	di,si
-	mov	cx,0080h
-	rep	movsw
-	mov	si,0f500h
-	mov	di,si
-	mov	cx,(0ffffh-0f500h+1)/2
-	rep	movsw
-resume:
-	push	cs
-	pop	ds
-	mov	bank,ax
+; A bank change resumes with both guest segments switched.
+select:	call	bkpick
+	jc	reject
 	mov	bp,sp
 	mov	14[bp],ax	; DS
 	mov	18[bp],ax	; CS
-	jmp	done
+	jmps	done
 
-status:	cmp	al,2
-	jnz	conin
-	call	vidstat
-	ret
-conin:	cmp	al,3
-	jnz	conout
-	mov	rddrive,0ffh	; allow a media swap at the keyboard prompt
-	call	vidkey
-	ret
-conout:	cmp	al,4
-	jnz	settrk
+; Only the CBIOS tail call offers a RET that XIDLE can replace.
+; Direct nput callers always resume at the instruction after CALLN.
+putyield:
 	call	vidput
-	jmp	outdone
-settrk:	cmp	al,9
-	jne	trackcall
-	call	selectdisk
-	ret
-trackcall:
-	cmp	al,10
-	jnz	setsec
-	mov	track,cx
-	ret
-setsec:	cmp	al,11
-	jnz	setdma
-	mov	record,cx
-	ret
-setdma:	cmp	al,12
-	jnz	transfer
-	mov	dma,cx
-	ret
-transfer:
-	cmp	al,13
-	je	diskio
-	cmp	al,14
-	je	diskio
-	mov	al,1		; unknown calls must not perform disk I/O
-	ret
-; Synchronous 128-byte transfers. Read-modify-write the physical sector
-; so the other three records survive. No dirty sectors across warm boot.
-; track and record are zero based. dma is a 16-bit guest offset, never
-; a ROM DMA address. Floppy reads use fdread. Writes and hard-disk I/O
-; use a 512-byte resident buffer with four 128-byte records per sector.
-; MP/M gets A=0 on success or A=1 on error, including invalid geometry.
-diskio:	mov	request,al
-	test	drv,80h
-	jnz	romread
-	mov	ax,trklimit
-	cmp	track,ax
-	jae	ioerr
-	mov	ax,rectrk
-	cmp	record,ax
-	jae	ioerr
-	cmp	request,13
-	jne	romread
-	call	fdread
-	jc	ioerr
-	jmps	copyrec
-romread:
-	mov	rddrive,0ffh	; buffer is also the low-memory read cache
-	mov	ah,2
-	call	sectorio
-	jc	ioerr
-	mov	si,record
-	and	si,3
-	mov	cl,7
-	shl	si,cl
-	add	si,offset buffer
-copyrec:	mov	di,dma
-	mov	es,bank
-	mov	cx,128
-	cmp	request,14
-	jz	writes
-	rep	movsb
-	xor	al,al
-	ret
-writes:	xchg	si,di
-	push	es
-	push	ds
-	pop	es
-	pop	ds
-	rep	movsb
-	push	cs
-	pop	ds
-	mov	ah,3
-	call	sectorio
-	jc	ioerr
-	xor	al,al
-	ret
-ioerr:	mov	al,1
-	ret
-
-; Return DS:SI at the requested 128-byte record, or carry on error.
-; The tag covers [rdfirst, rdfirst+rdcount) on one drive and logical
-; track. Publish it only after a successful transfer. A ROM error on an
-; unrelated sector in the read-ahead must not fail the requested record.
-fdread:	mov	al,drv
-	cmp	al,rddrive
-	jne	rdfill
-	mov	ax,track
-	cmp	ax,rdtrack
-	jne	rdfill
-	mov	ax,record
-	sub	ax,rdfirst
-	cmp	ax,rdcount
-	jae	rdfill
-rdhit:	mov	cl,7
-	shl	ax,cl
-	add	ax,rdaddr
-	mov	si,ax
-	clc
-	ret
-rdfill:	mov	rddrive,0ffh
-	mov	ax,rectrk
-	mov	cl,3
-	shl	ax,cl		; 8 paragraphs per 128-byte CP/M record
-	add	ax,trkseg
-	cmp	ax,bank
-	ja	rdsmall
-	mov	ax,track
-	call	fdchs
-	mov	cl,1		; read one side from physical sector 1
-	mov	al,rundpt+4
-	mov	ah,2
-	push	cs
-	pop	es
-	mov	bx,trkbuf
-	int	13h
-	jc	rdreset
-	mov	rdaddr,trkbuf
-	mov	rdfirst,0
-	mov	ax,rectrk
-	jmps	rdpublish
-rdreset:
-	xor	ax,ax
-	mov	dl,drv
-	int	13h
-rdsmall:
-	mov	ah,2		; also used when the track will not fit in RAM
-	call	sectorio
-	jc	rdret
-	mov	rdaddr,offset buffer
-	mov	ax,record
-	and	al,0fch
-	mov	rdfirst,ax
-	mov	ax,4
-rdpublish:
-	mov	rdcount,ax
-	mov	ax,track
-	mov	rdtrack,ax
-	mov	al,drv
-	mov	rddrive,al
-	mov	ax,record
-	sub	ax,rdfirst
-	jmp	rdhit
-rdret:	ret
-
-; CP/M logical tracks traverse head 0 forwards and head 1 backwards.
-; Input AH=02h/03h. Derive ROM CHS afresh on each attempt. Carry is
-; returned set if all five attempts fail. Writes always cover one sector.
-sectorio:
-	mov	action,ah
-	mov	retries,5
-retry:	mov	ax,track
-	test	drv,80h
-	jz	fdtrack
-	mov	cx,record
-	call	hdchs
-	jc	ioend
-	jmps	readchs
-fdtrack:
-	call	fdchs
-	mov	ax,record
-	shr	ax,1
-	shr	ax,1
-	mov	cl,al
-	inc	cl
-readchs:
-	mov	bx,offset buffer
-	push	cs
-	pop	es
-	mov	ah,action
-	mov	al,1
-	int	13h
-	jnc	ioend
-	xor	ax,ax
-	mov	dl,drv
-	int	13h
-	dec	retries
-	jnz	retry
-	stc
-ioend:	ret
-
-; AX = logical track. Return CH = cylinder, DH = head, DL = ROM drive.
-fdchs:
-	xor	dx,dx		; first side
-	cmp	ax,cyls
-	jb	headset
-	mov	ax,trklimit
-	dec	ax
-	sub	ax,track
-	mov	dh,1
-headset:
-	mov	ch,al
-	mov	dl,drv
-	ret
-
-; SELDSK returns a drive class in A (1=floppy, 2/3=first/second HD).
-; HL/BX and DE/DX point to the floppy and hard-disk DPB arrays respectively.
-; Like CP/M-86, fixed-drive letters follow the installed floppy count.
-selectdisk:
-	mov	al,cl
-	cmp	al,nfloppy
-	jae	fixed
-	mov	drv,al
-	jmp	fdselect
-fixed:	sub	al,nfloppy
-	cmp	al,2
-	jae	absent
-	mov	di,dx
-	or	al,al
-	jz	firsthd
-	add	di,15
-firsthd:
-	or	al,80h
-	mov	dl,al
-	push	dx
-	mov	es,bank
-	call	hdmount
-	pop	dx
-	or	al,al
-	jz	absent
-	mov	drv,dl
-	mov	al,dl
-	sub	al,7eh
-	ret
-absent:	xor	al,al
-	ret
-
-; Own a copy of the ROM diskette parameter table while MP/M runs. PC
-; firmware consults its sectors-per-track and gap fields even on reads.
-initdpt:
-	push	es
-	push	ds
-	xor	ax,ax
-	mov	es,ax
-	mov	si,es:word ptr .78h
-	mov	ax,es:word ptr .7ah
-	mov	ds,ax
-	push	cs
-	pop	es
-	mov	di,offset rundpt
-	mov	cx,11
-	cld
-	rep	movsb
-	pop	ds
-	xor	ax,ax
-	mov	es,ax
-	pushf
-	cli
-	mov	es:word ptr .78h,offset rundpt
-	mov	es:word ptr .7ah,cs
-	popf
-	pop	es
-	ret
-
-; Drive markers and DPBs follow the EXP floppy BIOS. A fresh BDOS login
-; reads sector 1; an already logged-in drive reuses its cached DPB address.
-; HL points to four consecutive 15-byte guest floppy DPBs.
-fdselect:
-	mov	di,bx
-	mov	bl,cl
-	xor	bh,bh
-	shl	bx,1
-	mov	si,fdtypes[bx]
-	test	ch,1
-	jz	readmark
-	or	si,si
-	jnz	profile
-readmark:
-	mov	rddrive,0ffh	; fresh BDOS login or changed disk
-	push	bx
-	push	di
-	mov	dl,drv
-	xor	dh,dh
-	mov	cx,1
-	push	cs
-	pop	es
-	mov	bx,offset buffer
-	mov	ax,0201h
-	int	13h
-	pop	di
-	pop	bx
-	jnc	marker
-	xor	al,al
-	ret
-marker:	mov	si,dpb0
-	cmp	byte ptr buffer+511,1
-	jne	extended
-	mov	si,dpb1
-	jmps	gotdpb
-extended:
-	cmp	byte ptr buffer+510,1
-	jne	gotdpb
-	mov	al,byte ptr buffer+511
-	cmp	al,72
-	jne	check12
-	mov	si,dpb2
-	jmps	gotdpb
-check12:
-	cmp	al,120
-	jne	check14
-	mov	si,dpb5
-	jmps	gotdpb
-check14:
-	cmp	al,144
-	jne	fdabsent
-	mov	si,dpb3
-gotdpb:	mov	fdtypes[bx],si
-profile:
-	mov	ax,[si]
-	mov	rectrk,ax
-	shr	ax,1
-	shr	ax,1
-	mov	rundpt+4,al
-	mov	cyls,80
-	mov	trklimit,160
-	mov	rundpt+5,1bh
-	cmp	al,8
-	jne	copypb
-	mov	rundpt+5,2ah
-	mov	cyls,40
-	mov	trklimit,80
-	cmp	si,dpb0
-	jne	copypb
-	mov	trklimit,40
-copypb:	mov	al,drv
-	mov	bl,15
-	mul	bl
-	add	di,ax
-	mov	es,bank
-	mov	cx,15
-	cld
-	rep	movsb
-	mov	al,1
-	ret
-fdabsent:
-	xor	al,al
-	ret
-
-drivecount:
-	int	11h
-	test	al,1
-	jz	fdnone
-	mov	cl,6
-	shr	al,cl
-	and	al,3
-	inc	al
-	ret
-fdnone:	xor	al,al
-	ret
-nfloppy db	0
-drv	db	0		; ROM drive selected by the last successful SELDSK
-bank	dw	0
-track	dw	0
-record	dw	0
-dma	dw	80h
-rddrive db	0ffh		; FFh marks an invalid read cache
-rdtrack dw	0
-rdfirst dw	0
-rdcount dw	0
-rdaddr	dw	0
-request	db	0
-action	db	0
-retries	db	0
-rectrk	dw	32
-cyls	dw	40
-trklimit dw	80
-fdtypes	dw	0,0,0,0
-rundpt	rb	11
-buffer	rb	512
-; GEND(E)F tables are copied byte for byte from the EXP project. Bind
-; their three origins consecutively in this kernel's native data area.
-FD160	equ	offset $
-FD320	equ	FD160+15
-FDTABLES equ	FD320+15
-	include pcdisks.lib
-; XIOS SYSTEMINIT has installed the direct BIOS warm-boot jump in
-; bank zero. The CLI leaves 0000h untouched in zero-based segments.
-; Give each user bank its own three bytes without copying the DMA or
-; overwriting any private vectors on subsequent switches.
-warmvec:
-	mov	ax,rootseg
-	mov	ds,ax
-	mov	bx,2
-nextvec:
-	sub	ax,1000h
-	mov	es,ax
-	xor	si,si
-	xor	di,di
-	mov	cx,3
-	rep	movsb
-	dec	bx
-	jnz	nextvec
-	ret
-
-; A busy console can spend almost the entire slice in native code.
-; After CONOUT, the CBIOS has only RET left. With a tick outstanding,
-; resume through XIOS instead, using that same 8080 return address.
-outdone:
-	cmp	due,0
-	je	outret
-	mov	bp,sp	; return from status precedes the saved trap frame
-	test	word ptr 22[bp],0200h
-	jz	outret
-	mov	ax,20[bp]
-	cmp	ax,rootseg
-	je	outret
-	cmp	word ptr 18[bp],biobase+36h	; CBIOS native RET
-	jne	outret
-	mov	word ptr 18[bp],slicept
-	and	word ptr 22[bp],0fdffh
-outret:	ret
-
-; Only request flag 1 while XDOS has processes on the delay list.
-timesvc:
-	cli
-	cmp	al,19
-	je	takeflag
-	mov	pending,0
-	and	al,1
-	mov	ticking,al
-	ret
-; XDOS flags are binary. Release at most one second per IRQ so the
-; clock process can rearm before servicing accumulated seconds.
-takeflag:
-	xor	al,al
-	xchg	al,due
-	or	al,al
-	jz	checkdly
-	inc	al
-	cmp	seconds,0
-	je	checkdly
-	dec	seconds
-	ret
-checkdly:
-	xor	al,al
-	cmp	pending,0
-	je	noflag
-	dec	pending
-	inc	al
-noflag:	ret
-
-due	db	0
-ticking	db	0
-pending	dw	0
-seconds	dw	0
-divider	db	19
-phase	dw	0
-; The PC timer counts 65536 PIT periods per IRQ. One second at
-; 1193182 Hz is 18 full IRQs plus 13534 periods.
-countirq:
-	mov	due,1
-	cmp	divider,19	; omit the extra IRQ in a 19-interrupt second
-	je	nextsec
-	cmp	ticking,0
-	je	nextsec
-	inc	pending
-nextsec:
-	dec	divider
-	jnz	nosec
-	inc	seconds
-	mov	divider,18
-	add	phase,13534
-	adc	divider,0
-nosec:	ret
-
-settick:
-	mov	ax,es:word ptr .20h
-	mov	romtick,ax
-	mov	ax,es:word ptr .22h
-	mov	romts,ax
-	mov	es:word ptr .20h,offset timer
-	mov	es:word ptr .22h,cs
-	ret
-romtick	dw	0
-romts	dw	0
-; IRQ0 chains the BIOS tick for timekeeping and EOI. After saving
-; BP, SS:BP addresses the 8080 SP, IP, CS and FLAGS, in that order.
-; Only preempt 8080 code below common memory in a user bank.
-; Native calls, XDOS and the banked system must finish undisturbed.
-timer:
-	pushf
-	callf	dword ptr romtick
-	cli
-	push	bp
+	call	clkdue
+	je	done
 	mov	bp,sp
-	push	ax
-	push	bx
-	call	countirq
-	test	word ptr 6[bp],8000h
-	jnz	noslice
-	mov	ax,4[bp]
-	cmp	ax,bank
-	jne	noslice
-	cmp	ax,rootseg
-	je	noslice
-	mov	ax,2[bp]
-	cmp	ax,common
-	jae	noslice
-; BP holds 8080 SP. Synthesize the interrupted return address on
-; the 8080 stack, and resume through the XIOS slice entry with IF off.
-	mov	bx,0[bp]
-	sub	bx,2
-	mov	[bx],ax
-	mov	0[bp],bx
-	mov	word ptr 2[bp],slicept
-	and	word ptr 6[bp],0fdffh
-noslice:
-	pop	bx
-	pop	ax
-	pop	bp
-	iret
-
-; Cold boot only. INT 1Ah returns BCD date (CH:CL century/year,
-; DH:DL month/day) and time (CH:CL hour/minute, DH second). Bracket
-; the time with dates so a midnight transition never mixes two days.
-; Unsupported XT BIOSes can leave both carry and the registers unchanged.
-readrtc:
-	mov	cx,0ffffh
-	mov	dx,cx
-	clc
-	int	1ah
-	ret
-
-snapshot:
-	mov	ah,4
-	call	readrtc
-	jc	rtcfail
-	mov	rtcyear,cx
-	mov	rtcdate,dx
-	mov	ah,2
-	call	readrtc
-	jc	rtcfail
-	mov	rtchm,cx
-	mov	rtcsec,dh
-	mov	ah,4
-	call	readrtc
-	jc	rtcfail
-	cmp	cx,rtcyear
-	jne	rtcfail
-	cmp	dx,rtcdate
-	jne	rtcfail
-	ret
-rtcfail:
-	stc
-	ret
-
-; Convert packed BCD in AL. Invalid digits return FFh, outside all ranges.
-unbcd:
-	cmp	al,0a0h
-	jae	badbcd
-	mov	ah,al
-	and	al,0fh
-	cmp	al,10
-	jae	badbcd
-	shr	ah,1
-	shr	ah,1
-	shr	ah,1
-	shr	ah,1
-	aad
-	ret
-badbcd:	mov	al,0ffh
-	ret
-
-initrtc:
-	call	snapshot
-	jnc	rtcok
-	call	snapshot
-	jc	nortc
-rtcok:
-	mov	al,byte ptr rtchm+1
-	call	unbcd
-	cmp	al,23
-	ja	nortc
-	mov	al,byte ptr rtchm
-	call	unbcd
-	cmp	al,59
-	ja	nortc
-	mov	al,rtcsec
-	call	unbcd
-	cmp	al,59
-	ja	nortc
-
-; The two-digit command window is 1980..2079. BL counts years
-; since 1900. Within this window every fourth year is a leap year.
-	mov	al,cl
-	call	unbcd
-	cmp	al,99
-	ja	nortc
-	cmp	ch,19h
-	je	older
-	cmp	ch,20h
-	jne	nortc
-	cmp	al,80
-	jae	nortc
-	add	al,100
-older:	cmp	al,80
-	jae	yearok
-nortc:	ret
-
-yearok:	xor	di,di
-	mov	bl,78
-addyear:
-	cmp	bl,al
-	je	month
-	add	di,365
-	test	bl,3
-	jnz	nextyear
-	inc	di
-nextyear:
-	inc	bl
-	jmps	addyear
-
-month:	mov	al,dh
-	call	unbcd
-	dec	al
-	cmp	al,11
-	ja	nortc
-	mov	cl,al
-	mov	ch,bl
-	xor	bx,bx
-addmonth:
-	mov	al,months[bx]
-	cmp	bl,1
-	jne	lengthok
-	test	ch,3
-	jnz	lengthok
-	inc	al
-lengthok:
-	cmp	bl,cl
-	je	day
-	xor	ah,ah
-	add	di,ax
-	inc	bx
-	jmps	addmonth
-
-day:	mov	cl,al
-	mov	al,dl
-	call	unbcd
-	or	al,al
-	jz	nortc
-	cmp	al,cl
-	ja	nortc
-; DATAPG starts with day 1 = 1 Jan 1978, followed by BCD H:M:S.
-; Commit all five bytes only after the entire sample passes validation.
-	add	di,ax
-	mov	es,bank
-	mov	bx,xdos+todoff
-	mov	es:[bx],di
-	mov	ax,rtchm
-	xchg	ah,al
-	mov	es:2[bx],ax
-	mov	al,rtcsec
-	mov	es:4[bx],al
-	ret
-
-rtcyear	dw	0
-rtcdate	dw	0
-rtchm	dw	0
-rtcsec	db	0
-months	db	31,28,31,30,31,30,31,31,30,31,30,31
+	test	word ptr 20[bp],0200h
+	jz	done
+	mov	ax,18[bp]
+	call	bkuser
+	jc	done
+	mov	word ptr 16[bp],slicept
+	and	word ptr 20[bp],0fdffh
+	jmps	done
 	end

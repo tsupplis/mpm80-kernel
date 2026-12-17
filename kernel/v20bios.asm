@@ -1,7 +1,8 @@
 	title 'MP/M-80 IBM PC BIOS'
 	maclib map80
+	maclib svc80
 	org	biobase
-; XIOS owns both boot entries and installs the restart at page zero.
+; XIOS owns both boot entries.
 	jmp	0
 	jmp	0
 	jmp	status
@@ -20,27 +21,27 @@
 	jmp	listst
 	jmp	sectran
 
-native:	db	0edh,0edh,82h	; NEC CALLN 82h
+native:	db	0edh,0edh,natint	; NEC CALLN 82h
 	ret
 
-status:	mvi	a,2
+status:	mvi	a,nstat
 	jmp	native
-conin:	mvi	a,3
+conin:	mvi	a,nkey
 	jmp	native
-conout:	mvi	a,4
+conout:	mvi	a,nputy
 	jmp	native
 listst:	mvi	a,0ffh
 	ret
 home:	lxi	b,0
-settrk:	mvi	a,10
+settrk:	mvi	a,ntrk
 	jmp	native
-setsec:	mvi	a,11
+setsec:	mvi	a,nsec
 	jmp	native
-setdma:	mvi	a,12
+setdma:	mvi	a,ndma
 	jmp	native
-read:	mvi	a,13
+read:	mvi	a,nread
 	jmp	native
-write:	mvi	a,14
+write:	mvi	a,nwrit
 	jmp	native
 
 ; Per-drive DPH scratch and allocation vectors belong to BDOS. Disk
@@ -49,7 +50,7 @@ write:	mvi	a,14
 select:	mov	b,e	; BDOS login flag, bit 0 set on subsequent selects
 	lxi	h,flpdpb
 	lxi	d,hddpb
-	mvi	a,9
+	mvi	a,nsel
 	call	native
 	lxi	h,0
 	ora	a
@@ -84,4 +85,44 @@ allocv:	ds	180	; four vectors for up to 355 blocks each
 flpdpb:	ds	60	; one 15-byte DPB per floppy
 hddpb:	ds	30
 hdalv:	ds	1024	; two vectors for up to 4096 blocks each
+
+; The public BIOS table and the DPH layout stay fixed. These entries
+; serve XIOS and TMP. Refuse to overlap either allocation vector.
+	if	$ gt biosini
+	dw	ALVOVER
+	endif
+	org	biosini
+	jmp	init
+	jmp	rdrec
+	jmp	wrrec
+	if	$ ne editln
+	dw	BADVEC
+	endif
+	jmp	edit
+
+; SYSTEMINIT supplies the direct warm boot entry in HL.
+init:	mvi	a,0c3h
+	sta	0
+	shld	1
+	mvi	a,nwarm	; copy the vector to both application banks
+	jmp	native
+
+; Pass the bank hint in B and our directory buffer address in HL.
+; Return Z only for FFh (declined). Preserve BDE and the write type C.
+rdrec:	push	b
+	mov	b,a
+	mvi	a,nget
+	jmp	record
+wrrec:	push	b
+	mov	b,a
+	mvi	a,nsend
+record:	lxi	h,dirbuf
+	call	native
+	pop	b
+	cpi	0ffh
+	ret
+
+; EDITLN consumes one key. TMP owns the line buffer and waits for input.
+edit:	mvi	a,nedit
+	jmp	native
 	end

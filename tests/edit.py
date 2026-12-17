@@ -22,13 +22,13 @@ def check(folder):
 
         line('0A>')
         con.command('ver80')
-        con.wait('TPA Size (48.2K)',prompt=True)
+        con.wait('TPA Size (48.4K)',prompt=True)
         typekeys('@Up')
         line('0A>ver80')
         typekeys('@Home','x','@Home','@Delete','@End','@Left','@Backspace','8','@Right')
         line('0A>ver80')
         typekeys('@Return')
-        assert line('0A>').count('TPA Size (48.2K)')==2
+        assert line('0A>').count('TPA Size (48.4K)')==2
         print('PASS recall and editing with PC navigation keys', flush=True)
         typekeys('@+Ctrl w -Ctrl','@+Ctrl b -Ctrl','@+Ctrl k -Ctrl','console')
         line('0A>console')

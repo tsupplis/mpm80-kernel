@@ -216,6 +216,9 @@ home:
 	ret
 ;
 PASS$ARECORD:
+IF MPM
+	call dmabank	; pass the DMA bank in A to XIOS
+ENDIF
 	LXI H,ARECORD
 	MOV E,M! INX H! MOV D,M! INX H! MOV B,M
 	RET
@@ -232,10 +235,10 @@ wrbuff:
 	;wrtype = 0 => normal write operation
 	;wrtype = 1 => directory write operation
 	;wrtype = 2 => start of new block
-	CALL PASS$ARECORD
 IF MPM
 	lda rem$drv! ora c! mov c,a
 ENDIF
+	CALL PASS$ARECORD
 	call writef ;current drive, track, sector, dma
 diocomp:	;check for disk errors
 	ora a! rz			;

@@ -1,0 +1,267 @@
+; RTC, IRQ0 and XDOS tick accounting. Only IRQ0 edits its interrupt frame.
+	cseg
+	include layout.lib
+	include map80.lib
+	include svc80.lib
+	include pcio.lib
+	org	clkorg
+	jmp	initrtc
+	jmp	settick
+	jmp	timesvc
+	jmp	outtick
+
+outtick:
+	cmp	due,0
+	ret
+
+; Only request flag 1 while XDOS has processes on the delay list.
+timesvc:
+	cli
+	cmp	al,nflag
+	je	takeflag
+	mov	pending,0
+	cmp	al,nstop
+	mov	al,0
+	je	stopped
+	inc	al
+stopped:
+	mov	ticking,al
+	ret
+; XDOS flags are binary. Release at most one second per IRQ so the
+; clock process can rearm before servicing accumulated seconds.
+takeflag:
+	xor	al,al
+	xchg	al,due
+	or	al,al
+	jz	checkdly
+	inc	al
+	cmp	seconds,0
+	je	checkdly
+	dec	seconds
+	ret
+checkdly:
+	xor	al,al
+	cmp	pending,0
+	je	noflag
+	dec	pending
+	inc	al
+noflag:	ret
+
+due	db	0
+ticking	db	0
+pending	dw	0
+seconds	dw	0
+divider	db	19
+phase	dw	0
+; The PC timer counts 65536 PIT periods per IRQ. One second at
+; 1193182 Hz is 18 full IRQs plus 13534 periods.
+countirq:
+	mov	due,1
+	cmp	divider,19	; omit the extra IRQ in a 19-interrupt second
+	je	nextsec
+	cmp	ticking,0
+	je	nextsec
+	inc	pending
+nextsec:
+	dec	divider
+	jnz	nosec
+	inc	seconds
+	mov	divider,18
+	add	phase,13534
+	adc	divider,0
+nosec:	ret
+
+settick:
+	mov	ax,es:word ptr .20h
+	mov	romtick,ax
+	mov	ax,es:word ptr .22h
+	mov	romts,ax
+	mov	es:word ptr .20h,offset timer
+	mov	es:word ptr .22h,cs
+	ret
+romtick	dw	0
+romts	dw	0
+; IRQ0 chains the BIOS tick for timekeeping and EOI. After saving
+; BP, SS:BP addresses the 8080 SP, IP, CS and FLAGS, in that order.
+; Only preempt 8080 code below common memory in a user bank.
+; Native calls, XDOS and the banked system must finish undisturbed.
+timer:
+	pushf
+	callf	dword ptr romtick
+	cli
+	push	bp
+	mov	bp,sp
+	push	ax
+	push	bx
+	call	countirq
+	test	word ptr 6[bp],8000h
+	jnz	noslice
+	mov	ax,4[bp]
+	call	bkuser
+	jc	noslice
+	mov	ax,2[bp]
+	cmp	ax,dualbas
+	jae	noslice
+; BP holds 8080 SP. Synthesize the interrupted return address on
+; the 8080 stack, and resume through the XIOS slice entry with IF off.
+	mov	bx,0[bp]
+	sub	bx,2
+	mov	[bx],ax
+	mov	0[bp],bx
+	mov	word ptr 2[bp],slicept
+	and	word ptr 6[bp],0fdffh
+noslice:
+	pop	bx
+	pop	ax
+	pop	bp
+	iret
+
+; Cold boot only. INT 1Ah returns BCD date (CH:CL century/year,
+; DH:DL month/day) and time (CH:CL hour/minute, DH second). Bracket
+; the time with dates so a midnight transition never mixes two days.
+; Unsupported XT BIOSes can leave both carry and the registers unchanged.
+readrtc:
+	mov	cx,0ffffh
+	mov	dx,cx
+	clc
+	int	1ah
+	ret
+
+snapshot:
+	mov	ah,4
+	call	readrtc
+	jc	rtcfail
+	mov	rtcyear,cx
+	mov	rtcdate,dx
+	mov	ah,2
+	call	readrtc
+	jc	rtcfail
+	mov	rtchm,cx
+	mov	rtcsec,dh
+	mov	ah,4
+	call	readrtc
+	jc	rtcfail
+	cmp	cx,rtcyear
+	jne	rtcfail
+	cmp	dx,rtcdate
+	jne	rtcfail
+	ret
+rtcfail:
+	stc
+	ret
+
+; Convert packed BCD in AL. Invalid digits return FFh, outside all ranges.
+unbcd:
+	cmp	al,0a0h
+	jae	badbcd
+	mov	ah,al
+	and	al,0fh
+	cmp	al,10
+	jae	badbcd
+	shr	ah,1
+	shr	ah,1
+	shr	ah,1
+	shr	ah,1
+	aad
+	ret
+badbcd:	mov	al,0ffh
+	ret
+
+initrtc:
+	call	snapshot
+	jnc	rtcok
+	call	snapshot
+	jc	nortc
+rtcok:
+	mov	al,byte ptr rtchm+1
+	call	unbcd
+	cmp	al,23
+	ja	nortc
+	mov	al,byte ptr rtchm
+	call	unbcd
+	cmp	al,59
+	ja	nortc
+	mov	al,rtcsec
+	call	unbcd
+	cmp	al,59
+	ja	nortc
+
+; The two-digit command window is 1980..2079. BL counts years
+; since 1900. Within this window every fourth year is a leap year.
+	mov	al,cl
+	call	unbcd
+	cmp	al,99
+	ja	nortc
+	cmp	ch,19h
+	je	older
+	cmp	ch,20h
+	jne	nortc
+	cmp	al,80
+	jae	nortc
+	add	al,100
+older:	cmp	al,80
+	jae	yearok
+nortc:	ret
+
+yearok:	xor	di,di
+	mov	bl,78
+addyear:
+	cmp	bl,al
+	je	month
+	add	di,365
+	test	bl,3
+	jnz	nextyear
+	inc	di
+nextyear:
+	inc	bl
+	jmps	addyear
+
+month:	mov	al,dh
+	call	unbcd
+	dec	al
+	cmp	al,11
+	ja	nortc
+	mov	cl,al
+	mov	ch,bl
+	xor	bx,bx
+addmonth:
+	mov	al,months[bx]
+	cmp	bl,1
+	jne	lengthok
+	test	ch,3
+	jnz	lengthok
+	inc	al
+lengthok:
+	cmp	bl,cl
+	je	day
+	xor	ah,ah
+	add	di,ax
+	inc	bx
+	jmps	addmonth
+
+day:	mov	cl,al
+	mov	al,dl
+	call	unbcd
+	or	al,al
+	jz	nortc
+	cmp	al,cl
+	ja	nortc
+; DATAPG starts with day 1 = 1 Jan 1978, followed by BCD H:M:S.
+; Commit all five bytes only after the entire sample passes validation.
+	add	di,ax
+	call	bkget
+	mov	bx,xdbase+todoff
+	mov	es:[bx],di
+	mov	ax,rtchm
+	xchg	ah,al
+	mov	es:2[bx],ax
+	mov	al,rtcsec
+	mov	es:4[bx],al
+	ret
+
+rtcyear	dw	0
+rtcdate	dw	0
+rtchm	dw	0
+rtcsec	db	0
+months	db	31,28,31,30,31,30,31,31,30,31,30,31
+	end

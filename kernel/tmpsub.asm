@@ -1,5 +1,6 @@
 	title	'MP/M II V2.0 Terminal Message Processor & Submit'
 	name	'tmpsub'
+	maclib map80
 	dseg
 @@tmpsub:
 	public	@@tmpsub
@@ -518,8 +519,7 @@ tmp:
 	mov	d,m	; console
 	lxi	h,0
 	dad	sp	; TMP buffer
-	mvi	a,20
-	db	0edh,0edh,82h	; native editor returns nonzero on Return
+	call	editln	; D console, C key, HL buffer. Nonzero on Return.
 	ora	a
 	jz	@6
 	mvi	e,0dh

@@ -89,10 +89,10 @@ def check(folder, rtc):
             assert 'TPA Size' not in screen, screen
             # The first second may be partial. Allow three to four seconds
             # plus up to eight BIOS ticks for launching and printing VER80.
-            screen = con.wait('TPA Size (48.2K)')
+            screen = con.wait('TPA Size (48.4K)')
             elapsed = ticks(start)
             assert 54 <= elapsed <= 81, (elapsed, screen)
-            assert 'TPA Limit (0xC1FD)' in screen, screen
+            assert 'TPA Limit (0xC2FD)' in screen, screen
             con.command('tod')
             screen = con.wait(f'{tomorrow} 00:00:', prompt=True)
             assert screen.count('TPA Size') == 1, screen

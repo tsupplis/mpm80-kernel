@@ -6,7 +6,7 @@ The kernel and all 31 MP/M commands build from source. The distribution includes
 ## Synopsis
 
 - MP/M-80 runs in the V20/V30's 8080 mode and requires at least 256 KiB of RAM.
-- Each of the two application banks has a 48.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
+- Each of the two application banks has a 48.4K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
 - Disk A contains all 31 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
@@ -43,9 +43,9 @@ Copyright (C) 1981, Digital Research
 MP/M II Version (2.0)
 BDOS Version (3.0)
 Machine (8080)
-XBDOS Entry (0xDF9C)
-TPA Limit (0xC1FD)
-TPA Size (48.2K)
+XBDOS Entry (0xE09C)
+TPA Limit (0xC2FD)
+TPA Size (48.4K)
 0A>
 ```
 
@@ -238,18 +238,18 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 ### Memory map
 
 MP/M runs in bank zero. Two application banks each provide a private
-memory area below `C200h`. The table shows what a program sees in its bank.
+memory area below `C300h`. The table shows what a program sees in its bank.
 
 | 8080 address range | Contents |
 | --- | --- |
 | `0000h–00FFh` | Base page |
-| `0100h–C1FCh` | Transient program area |
-| `C1FDh–C1FFh` | Jump to XBDOS |
-| `C200h–F7FFh` | Common system memory, including XIOS at `C200h` and XDOS at `C600h` |
+| `0100h–C2FCh` | Transient program area |
+| `C2FDh–C2FFh` | Jump to XBDOS |
+| `C300h–F7FFh` | Common system memory, including XIOS at `C300h` and XDOS at `C700h` |
 | `F800h–FFFFh` | Resident BIOS, disk structures and buffers |
 
-Each TPA contains **49,405 bytes**. `VER80` truncates the size to one decimal
-place and reports `48.2K`.
+Each TPA contains **49,661 bytes**. `VER80` truncates the size to one decimal
+place and reports `48.4K`.
 
 ### Building from source
 

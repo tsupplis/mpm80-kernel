@@ -1,0 +1,413 @@
+; Synchronous PC disk services. The bank module resolves guest addresses.
+	cseg
+	include svc80.lib
+	include pcio.lib
+trkseg	equ	0500h
+trkbuf	equ	(trkseg-0051h)*16
+	org	dskorg
+	jmp	setup
+	jmp	invalidate
+	jmp	dispatch
+	jmp	trydma
+
+setup:	call	drivecount
+	mov	nfloppy,al
+	jmp	initdpt
+
+invalidate:
+	mov	rddrive,0ffh	; allow a media swap at the keyboard prompt
+	ret
+
+dispatch:	cmp	al,nsel
+	jne	trackcall
+	call	selectdisk
+	ret
+trackcall:
+	cmp	al,ntrk
+	jnz	setsec
+	mov	track,cx
+	ret
+setsec:	cmp	al,nsec
+	jnz	setdma
+	mov	record,cx
+	ret
+setdma:	cmp	al,ndma
+	jnz	transfer
+	mov	dma,cx
+	ret
+transfer:
+	cmp	al,nread
+	je	diskio
+	cmp	al,nwrit
+	je	diskio
+	mov	al,1		; unknown calls must not perform disk I/O
+	ret
+
+; XIOS-only services 21/22. CH is the application bank and BX is
+; the CBIOS directory buffer. Leave execution and common data in
+; bank zero. A declined request (FFh) has made no device access.
+trydma:
+	mov	di,dma
+	call	bkdma
+	jc	decline
+	sub	al,nget-nread
+	jmps	dodisk
+decline:
+	mov	al,0ffh
+	ret
+
+; Synchronous 128-byte transfers. Read-modify-write the physical sector
+; so the other three records survive. No dirty sectors across warm boot.
+; track and record are zero based. dma is a 16-bit guest offset, never
+; a ROM DMA address. Floppy reads use fdread. Writes and hard-disk I/O
+; use a 512-byte resident buffer with four 128-byte records per sector.
+; MP/M gets A=0 on success or A=1 on error, including invalid geometry.
+diskio:	call	bkget
+	mov	dx,es
+dodisk:	mov	dmaseg,dx	; valid only for this synchronous request
+	mov	request,al
+	test	drv,80h
+	jnz	romread
+	mov	ax,trklimit
+	cmp	track,ax
+	jae	ioerr
+	mov	ax,rectrk
+	cmp	record,ax
+	jae	ioerr
+	cmp	request,nread
+	jne	romread
+	call	fdread
+	jc	ioerr
+	jmps	copyrec
+romread:
+	mov	rddrive,0ffh	; buffer is also the low-memory read cache
+	mov	ah,2
+	call	sectorio
+	jc	ioerr
+	mov	si,record
+	and	si,3
+	mov	cl,7
+	shl	si,cl
+	add	si,offset buffer
+copyrec:	mov	di,dma
+	mov	es,dmaseg
+	mov	cx,128
+	cmp	request,nwrit
+	jz	writes
+	rep	movsb
+	xor	al,al
+	ret
+writes:	xchg	si,di
+	push	es
+	push	ds
+	pop	es
+	pop	ds
+	rep	movsb
+	push	cs
+	pop	ds
+	mov	ah,3
+	call	sectorio
+	jc	ioerr
+	xor	al,al
+	ret
+ioerr:	mov	al,1
+	ret
+
+; Return DS:SI at the requested 128-byte record, or carry on error.
+; The tag covers [rdfirst, rdfirst+rdcount) on one drive and logical
+; track. Publish it only after a successful transfer. A ROM error on an
+; unrelated sector in the read-ahead must not fail the requested record.
+fdread:	mov	al,drv
+	cmp	al,rddrive
+	jne	rdfill
+	mov	ax,track
+	cmp	ax,rdtrack
+	jne	rdfill
+	mov	ax,record
+	sub	ax,rdfirst
+	cmp	ax,rdcount
+	jae	rdfill
+rdhit:	mov	cl,7
+	shl	ax,cl
+	add	ax,rdaddr
+	mov	si,ax
+	clc
+	ret
+rdfill:	mov	rddrive,0ffh
+	mov	ax,rectrk
+	mov	cl,3
+	shl	ax,cl		; 8 paragraphs per 128-byte CP/M record
+	add	ax,trkseg
+	call	bkget
+	mov	bx,es
+	cmp	ax,bx
+	ja	rdsmall
+	mov	ax,track
+	call	fdchs
+	mov	cl,1		; read one side from physical sector 1
+	mov	al,rundpt+4
+	mov	ah,2
+	push	cs
+	pop	es
+	mov	bx,trkbuf
+	int	13h
+	jc	rdreset
+	mov	rdaddr,trkbuf
+	mov	rdfirst,0
+	mov	ax,rectrk
+	jmps	rdpublish
+rdreset:
+	xor	ax,ax
+	mov	dl,drv
+	int	13h
+rdsmall:
+	mov	ah,2		; also used when the track will not fit in RAM
+	call	sectorio
+	jc	rdret
+	mov	rdaddr,offset buffer
+	mov	ax,record
+	and	al,0fch
+	mov	rdfirst,ax
+	mov	ax,4
+rdpublish:
+	mov	rdcount,ax
+	mov	ax,track
+	mov	rdtrack,ax
+	mov	al,drv
+	mov	rddrive,al
+	mov	ax,record
+	sub	ax,rdfirst
+	jmp	rdhit
+rdret:	ret
+
+; CP/M logical tracks traverse head 0 forwards and head 1 backwards.
+; Input AH=02h/03h. Derive ROM CHS afresh on each attempt. Carry is
+; returned set if all five attempts fail. Writes always cover one sector.
+sectorio:
+	mov	action,ah
+	mov	retries,5
+retry:	mov	ax,track
+	test	drv,80h
+	jz	fdtrack
+	mov	cx,record
+	call	hdchs
+	jc	ioend
+	jmps	readchs
+fdtrack:
+	call	fdchs
+	mov	ax,record
+	shr	ax,1
+	shr	ax,1
+	mov	cl,al
+	inc	cl
+readchs:
+	mov	bx,offset buffer
+	push	cs
+	pop	es
+	mov	ah,action
+	mov	al,1
+	int	13h
+	jnc	ioend
+	xor	ax,ax
+	mov	dl,drv
+	int	13h
+	dec	retries
+	jnz	retry
+	stc
+ioend:	ret
+
+; AX = logical track. Return CH = cylinder, DH = head, DL = ROM drive.
+fdchs:
+	xor	dx,dx		; first side
+	cmp	ax,cyls
+	jb	headset
+	mov	ax,trklimit
+	dec	ax
+	sub	ax,track
+	mov	dh,1
+headset:
+	mov	ch,al
+	mov	dl,drv
+	ret
+
+; SELDSK returns a drive class in A (1=floppy, 2/3=first/second HD).
+; HL/BX and DE/DX point to the floppy and hard-disk DPB arrays respectively.
+; Like CP/M-86, fixed-drive letters follow the installed floppy count.
+selectdisk:
+	mov	al,cl
+	cmp	al,nfloppy
+	jae	fixed
+	mov	drv,al
+	jmp	fdselect
+fixed:	sub	al,nfloppy
+	cmp	al,2
+	jae	absent
+	mov	di,dx
+	or	al,al
+	jz	firsthd
+	add	di,15
+firsthd:
+	or	al,80h
+	mov	dl,al
+	push	dx
+	call	bkget
+	call	hdmount
+	pop	dx
+	or	al,al
+	jz	absent
+	mov	drv,dl
+	mov	al,dl
+	sub	al,7eh
+	ret
+absent:	xor	al,al
+	ret
+
+; Own a copy of the ROM diskette parameter table while MP/M runs. PC
+; firmware consults its sectors-per-track and gap fields even on reads.
+initdpt:
+	push	es
+	push	ds
+	xor	ax,ax
+	mov	es,ax
+	mov	si,es:word ptr .78h
+	mov	ax,es:word ptr .7ah
+	mov	ds,ax
+	push	cs
+	pop	es
+	mov	di,offset rundpt
+	mov	cx,11
+	cld
+	rep	movsb
+	pop	ds
+	xor	ax,ax
+	mov	es,ax
+	pushf
+	cli
+	mov	es:word ptr .78h,offset rundpt
+	mov	es:word ptr .7ah,cs
+	popf
+	pop	es
+	ret
+
+; Drive markers and DPBs follow the EXP floppy BIOS. A fresh BDOS login
+; reads sector 1; an already logged-in drive reuses its cached DPB address.
+; HL points to four consecutive 15-byte guest floppy DPBs.
+fdselect:
+	mov	di,bx
+	mov	bl,cl
+	xor	bh,bh
+	shl	bx,1
+	mov	si,fdtypes[bx]
+	test	ch,1
+	jz	readmark
+	or	si,si
+	jnz	profile
+readmark:
+	mov	rddrive,0ffh	; fresh BDOS login or changed disk
+	push	bx
+	push	di
+	mov	dl,drv
+	xor	dh,dh
+	mov	cx,1
+	push	cs
+	pop	es
+	mov	bx,offset buffer
+	mov	ax,0201h
+	int	13h
+	pop	di
+	pop	bx
+	jnc	marker
+	xor	al,al
+	ret
+marker:	mov	si,dpb0
+	cmp	byte ptr buffer+511,1
+	jne	extended
+	mov	si,dpb1
+	jmps	gotdpb
+extended:
+	cmp	byte ptr buffer+510,1
+	jne	gotdpb
+	mov	al,byte ptr buffer+511
+	cmp	al,72
+	jne	check12
+	mov	si,dpb2
+	jmps	gotdpb
+check12:
+	cmp	al,120
+	jne	check14
+	mov	si,dpb5
+	jmps	gotdpb
+check14:
+	cmp	al,144
+	jne	fdabsent
+	mov	si,dpb3
+gotdpb:	mov	fdtypes[bx],si
+profile:
+	mov	ax,[si]
+	mov	rectrk,ax
+	shr	ax,1
+	shr	ax,1
+	mov	rundpt+4,al
+	mov	cyls,80
+	mov	trklimit,160
+	mov	rundpt+5,1bh
+	cmp	al,8
+	jne	copypb
+	mov	rundpt+5,2ah
+	mov	cyls,40
+	mov	trklimit,80
+	cmp	si,dpb0
+	jne	copypb
+	mov	trklimit,40
+copypb:	mov	al,drv
+	mov	bl,15
+	mul	bl
+	add	di,ax
+	call	bkget
+	mov	cx,15
+	cld
+	rep	movsb
+	mov	al,1
+	ret
+fdabsent:
+	xor	al,al
+	ret
+
+drivecount:
+	int	11h
+	test	al,1
+	jz	fdnone
+	mov	cl,6
+	shr	al,cl
+	and	al,3
+	inc	al
+	ret
+fdnone:	xor	al,al
+	ret
+nfloppy db	0
+drv	db	0		; ROM drive selected by the last successful SELDSK
+track	dw	0
+record	dw	0
+dma	dw	80h
+dmaseg	dw	0
+rddrive db	0ffh		; FFh marks an invalid read cache
+rdtrack dw	0
+rdfirst dw	0
+rdcount dw	0
+rdaddr	dw	0
+request	db	0
+action	db	0
+retries	db	0
+rectrk	dw	32
+cyls	dw	40
+trklimit dw	80
+fdtypes	dw	0,0,0,0
+rundpt	rb	11
+buffer	rb	512
+; GEND(E)F tables are copied byte for byte from the EXP project. Bind
+; their three origins consecutively in this kernel's native data area.
+FD160	equ	offset $
+FD320	equ	FD160+15
+FDTABLES equ	FD320+15
+	include pcdisks.lib
+	end

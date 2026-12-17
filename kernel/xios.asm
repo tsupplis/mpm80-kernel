@@ -1,5 +1,6 @@
 ; MP/M II. Resident PC CBIOS in F800-FFFF.
 	maclib map80
+	maclib svc80
 	org dualbas
 	jmp vectors
 	jmp warm
@@ -25,7 +26,10 @@
 	jmp stopclk
 	jmp exitreg
 	jmp maxcon
-	jmp init
+	jmp biosini
+	if $ ne slicept
+	dw BADVEC
+	endif
 	jmp slice
 
 ; GENSYS patches the four links and system data pointer after WBOOT.
@@ -38,13 +42,6 @@ xdos:	jmp 0
 warm:	mvi c,0
 	jmp xdos
 maxcon:	mvi a,2
-	ret
-; SYSTEMINIT receives the direct warm boot entry in HL.
-init:	mvi a,0c3h
-	sta 0
-	shld 1
-	mvi a,16	; copy the warm-boot vector to both user banks
-	db 0edh,0edh,82h
 	ret
 exitreg:	ei
 noop:	ret
@@ -74,25 +71,29 @@ selmem:	inx b
 	inx b
 	ldax b
 	mov c,a
-	mvi a,15
-native:	db 0edh,0edh,82h	; NEC CALLN 82h
+	mvi a,nbank
+native:	db 0edh,0edh,natint	; NEC CALLN 82h
 	ret
 
-; BDOS runs in bank zero. Use the GENSYS links to select the calling
-; process for the DMA transfer and return to BDOS with its result in A.
-rdrec:	call usersel
+; A holds the caller's DMA bank. Only a declined transfer (Z) needs
+; the GENSYS selectors. A completed disk error must not be retried here.
+rdrec:	call tryrd
+	rnz
+	call usersel
 	call biobase+39
 	jmp finish
-wrrec:	call usersel
+wrrec:	call trywr
+	rnz
+	call usersel
 	call biobase+42
 finish:	push psw
 	call syssel
 	pop psw
 	ret
 
-startclk: mvi a,17
+startclk: mvi a,nstart
 	jmp native
-stopclk: mvi a,18
+stopclk: mvi a,nstop
 	jmp native
 
 ; Idle, an interrupted user or a completed console write enters via
@@ -102,7 +103,7 @@ stopclk: mvi a,18
 slice:	push psw
 	call biobase+6
 signal:	di
-	mvi a,19
+	mvi a,nflag
 	call native
 	ora a
 	jz resume

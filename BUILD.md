@@ -63,16 +63,45 @@ The visible console uses BIOS page zero. The other console writes to an
 The buffer reuses boot memory above the floppy track buffer. Ctrl+Alt+1
 and Ctrl+Alt+2 exchange the pages and restore the selected cursor.
 
-`kernel/pcio.lib` sets the video origin to 3000h.
-This leaves room between the native kernel at 2500h, the video code and
-the system payload at 3B00h.
+### Native modules
+
+The loader enters at 0051:2500h. Each module is assembled separately.
+`kernel/pcio.lib` declares their origins and three-byte jump slots in
+the same native code segment. The build rejects overlapping H86 ranges.
+
+| Offset | Module | Responsibility | Calls into |
+| --- | --- | --- | --- |
+| 0900h | lineedit.a86 | Per-console editing and recall | pcvideo |
+| 0E00h | pcbank.a86 | Active bank, common copies, DMA translation | — |
+| 1000h | pcclock.a86 | RTC, IRQ0 frame and tick accounting | pcbank |
+| 1400h | pcdisk.a86 | Drive selection, read cache and record transfers | pcbank, pchdisk |
+| 1C00h | pchdisk.a86 | Fixed disk labels and geometry | — |
+| 2500h | mpm80.a86 | Startup, service dispatch and saved CALLN frame | pcbank, pcclock, pcdisk, lineedit, pcvideo |
+| 3000h | pcvideo.a86 | Display and keyboard | — |
+
+Leave space below 2500h for the native stack. The GENSYS payload starts
+at 3B00h. The installer copies it into bank zero before enabling disk I/O.
+
+`kernel/map80.lib` defines guest addresses. The build also reads
+`dualbas` from it for both GENSYS memory descriptors and independently
+checks the generated layout. `kernel/svc80.lib` defines CALLN service
+numbers and register contracts. TMP waits for keys through MP/M and
+calls the CBIOS EDITLN entry once per key. Only the CBIOS and XIOS
+issue CALLN.
 
 GENSYS loads the resident portions of MPMSTAT, SCHED and ABORT at
-C300h–C5FFh. Together they cost each application bank 768 bytes.
-MPMSTAT and SCHED also have banked portions at 8600h–98FFh in bank
-zero. The system starts at 8200h. SYSTEMINIT copies the
+C400h–C6FFh. Together they cost each application bank 768 bytes.
+MPMSTAT and SCHED also have banked portions at 8700h–99FFh in bank
+zero. The system starts at 8300h. SYSTEMINIT copies the
 three-byte warm-boot jump into both user banks before the CLI installs
 their BDOS entry at 0005h.
+
+With two TMPs, two user segments and system-call stacks enabled, GENSYS
+places the two 64-byte TMP descriptor slots at F600h and F640h. The
+64-byte system-call stacks grow down from F700h and F6C0h. RESBDOS
+reads their initial pointers from SYSDAT. The TMPs still use their own
+stacks in bank zero's console data. Sharing this page frees 256 bytes
+in each TPA. Other configurations retain separate page allocations.
 
 Before installing IRQ0, the kernel reads BIOS INT 1Ah functions
 04h and 02h. It checks the date on both sides of the time read and
@@ -84,10 +113,12 @@ MP/M publishes its data page pointer later in startup.
 IRQ0 chains the PC BIOS at the original rate. The native handler counts
 18 logical ticks per second, carrying the fractional PIT remainder into
 the next second. STRCLK and STPCLK enable and disable delay ticks. When
-IRQ0 interrupts a user bank below C200h, it saves the interrupted PC on
-the 8080 stack and returns via XIDLE at C248h. A busy console can also
+IRQ0 interrupts a user bank below C300h, it saves the interrupted PC on
+the 8080 stack and returns via XIDLE at C348h. A busy console can also
 yield after the native write returns, when a tick is due and the caller
-had interrupts enabled. The idle process uses the same XIOS entry.
+had interrupts enabled. The CBIOS uses service 23 to offer its final
+RET to XIDLE. Service 4 always resumes after CALLN. The idle process
+uses the same XIOS entry.
 
 XIOS polls the keyboard and signals XDOS flag 2 for seconds and flag 1
 for delays before entering PDISP. The last 20 bytes of XIOS provide
@@ -98,6 +129,8 @@ The SPIN test PRL runs only on a temporary disk. Each instance counts
 6,553,600 iterations without system calls, checks registers and carry,
 and exits through 0000h. The PCE test checks counters in both banks,
 the two command prompts, and an EDIX file read back after shutdown.
+While both loops run, the test checks that distinct patterns in the last
+256 bytes of each TPA survive eight console switches.
 It also uses MPMSTAT to verify that ABORT targets the specified console
 and releases the application bank.
 The clock tests boot disposable disks with PCE's RTC enabled and disabled.
@@ -105,15 +138,34 @@ They check the initial time, schedule VER80 across leap day and the 1999–2000 
 and time DELAY.PRL against BIOS ticks while TOD runs on the other console.
 
 Bank zero holds the system. Two user banks have private memory below
-C200h. The native V20 handler changes the saved CS and DS on return from
-CALLN. On first selection it copies the common region C200h–FFFFh.
-Later switches copy only the writable ranges C300h–C6FFh, E000h–EDFFh,
-F300h–F3FFh and F500h–FFFFh. These include resident process state, stacks that
+C300h. The native V20 handler changes the saved CS and DS on return from
+CALLN. On first selection it copies the common region C300h–FFFFh.
+Later switches copy 7,424 bytes across C400h–C7FFh, E100h–EEFFh,
+F400h–F4FFh and F600h–FFFFh. These include resident process state, stacks that
 overlay initialization code and the common XDOS buffer.
 
 The layout check covers the concatenated XDOS and RESBDOS modules.
 A new module checksum selects full copies automatically. Review the
 linked addresses and verify that skipped pages stay identical across
 bank changes before updating `COMMON_SHA`. Keep writable XIOS state
-out of the skipped C2 and F4 pages. The temporary flag stack has no
+out of the skipped C3 and F5 pages. The temporary flag stack has no
 live data across a bank switch.
+
+### Disk transfers between banks
+
+While RESBDOS holds MXDisk, banked BDOS uses the existing GETMEMSEG
+and RLRADR entries to look up the caller's bank. It passes the bank in
+A to XIOS READ and WRITE, preserving the record in BDE and write type
+in C. Zero requests the usual bank selection. The private CBIOS entries
+in `map80.lib` follow both hard disk allocation vectors. They pass the
+bank in B and the CBIOS directory buffer address in HL to native
+services 21 and 22.
+
+With the verified layout, the native handler can keep execution in
+bank zero and copy a 128-byte record directly to or from a previously
+selected application bank. The entire record must lie below C300h.
+The directory buffer stays in bank zero. A layout mismatch, an unknown
+bank or any other common or crossing buffer returns FFh before device
+access. Only then does XIOS select the caller, use the public BIOS and
+reselect the system. Status 0 or 1 completes the request, including
+disk errors. The next request chooses its own DMA segment.

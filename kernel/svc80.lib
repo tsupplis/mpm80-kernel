@@ -1,0 +1,22 @@
+; CALLN interface. A/AL selects a service and carries its result.
+; BC/CX, DE/DX and HL/BX are preserved. Guest pointers use the active
+; bank unless a direct record transfer explicitly selects another.
+natint  equ 82h
+nstat   equ 2   ; D console -> A ready
+nkey    equ 3   ; D console -> A key, zero if none
+nput    equ 4   ; D console, C character, resume after CALLN
+nsel    equ 9   ; C drive, B login, HL/DE DPBs -> A drive class or zero
+ntrk    equ 10  ; BC logical track
+nsec    equ 11  ; BC logical record
+ndma    equ 12  ; BC DMA offset
+nread   equ 13  ; read one record -> A zero or one (error)
+nwrit   equ 14  ; write one record -> same status
+nbank   equ 15  ; C bank -> resume in that bank (CS and DS)
+nwarm   equ 16  ; publish bank zero's warm boot vector
+nstart  equ 17  ; start delay ticks
+nstop   equ 18  ; stop delay ticks
+nflag   equ 19  ; A zero, one (delay) or two (second)
+nedit   equ 20  ; D console, C key, HL line buffer -> A one on Return
+nget    equ 21  ; B bank, HL directory buffer -> read status or FFh
+nsend   equ 22  ; same inputs -> write status or FFh (no I/O)
+nputy   equ 23  ; like nput, caller offers its final RET to XIDLE

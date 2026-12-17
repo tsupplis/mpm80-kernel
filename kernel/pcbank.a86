@@ -1,0 +1,154 @@
+; Bank ownership and translation. No device I/O or CALLN frame access.
+	cseg
+	include layout.lib
+	include map80.lib
+	include pcio.lib
+	org	bnkorg
+	jmp	eraseall
+	jmp	active
+	jmp	banksel
+	jmp	warmvec
+	jmp	isuser
+	jmp	resolve
+
+bank	dw	0
+rootseg dw	0
+; Bank zero already holds the installed image. Seed the other banks
+; on first use, after XDOS has patched its dispatch and XIOS vectors.
+seeded	db	fastcopy,0,0
+
+; Clear the two private banks before first use. Bank zero is the highest
+; 64 KiB. The two lower banks start above the boot image and PC buffers.
+eraseall:
+	mov	bank,ax
+	mov	rootseg,ax
+	mov	dx,ax
+	mov	bx,2
+erase:	sub	dx,1000h
+	mov	es,dx
+	xor	di,di
+	xor	ax,ax
+	mov	cx,8000h
+	rep	stosw
+	dec	bx
+	jnz	erase
+	ret
+
+; XIOS SELMEM supplies the bank in CL. Each bank has its own 64 KiB
+; real-mode segment. The native stack is outside all three banks.
+banksel:
+	cmp	cl,2
+	ja	invalid
+	xor	ch,ch
+	mov	bx,cx
+	mov	dx,cx
+	mov	cl,12
+	shl	bx,cl
+	mov	ax,rootseg
+	sub	ax,bx
+	cmp	ax,bank
+	je	selected
+	mov	es,ax
+	mov	bx,dx
+	mov	ds,bank
+	mov	si,dualbas
+	mov	di,si
+	cmp	seeded[bx],0
+	jne	refresh
+	mov	seeded[bx],fastcopy
+	mov	cx,(0ffffh-dualbas+1)/2
+	rep	movsw
+	jmps	resume
+
+; For the verified layout copy 7424 bytes out of 15616.
+; Skip XIOS (C3), XDOS code (C8-E0), BDOS console code
+; (EF-F3) and the XIOS jump table (F5). The C7 page includes the
+; process stacks overlaid on INIT. E1 contains the banked XDOS buffer.
+refresh:
+	mov	si,dualbas+100h	; resident process pages through XDOS stacks
+	mov	di,si
+	mov	cx,(xdbase-dualbas)/2
+	rep	movsw
+	mov	si,xbuf
+	mov	di,si
+	mov	cx,(concod-xbuf)/2
+	rep	movsw
+	mov	si,bdwork
+	mov	di,si
+	mov	cx,(xiostb-bdwork)/2
+	rep	movsw
+	mov	si,tmpdat
+	mov	di,si
+	mov	cx,(0ffffh-tmpdat+1)/2
+	rep	movsw
+resume:
+	push	cs
+	pop	ds
+	mov	bank,ax
+selected:
+	clc
+	ret
+invalid:
+	stc
+	ret
+
+active:	mov	es,bank
+	ret
+
+; IRQ0 supplies interrupted CS in AX. Preserve all registers, including DS.
+isuser:	cmp	ax,bank
+	jne	invalid
+	cmp	ax,rootseg
+	je	invalid
+	clc
+	ret
+
+; Resolve a single record without changing the execution bank. Preserve AL.
+resolve:
+	if fastcopy
+	mov	dx,rootseg
+	cmp	dx,bank
+	jne	invalid
+	cmp	ch,1
+	jb	invalid
+	cmp	ch,2
+	ja	invalid
+	mov	si,bx
+	mov	bl,ch
+	xor	bh,bh
+	cmp	seeded[bx],0
+	je	invalid
+	cmp	di,si		; only this common buffer belongs to BDOS
+	je	direct
+	cmp	di,dualbas-128	; include all 128 bytes in the private bank
+	ja	invalid
+	mov	cl,12
+	shl	bx,cl
+	sub	dx,bx
+direct:	clc
+	ret
+	endif
+	if 1-fastcopy
+	jmps	invalid
+	endif
+
+; XIOS SYSTEMINIT has installed the direct BIOS warm-boot jump in
+; bank zero. The CLI leaves 0000h untouched in zero-based segments.
+; Give each user bank its own three bytes without copying the DMA or
+; overwriting any private vectors on subsequent switches.
+warmvec:
+	mov	ax,rootseg
+	mov	ds,ax
+	mov	bx,2
+nextvec:
+	sub	ax,1000h
+	mov	es,ax
+	xor	si,si
+	xor	di,di
+	mov	cx,3
+	rep	movsb
+	dec	bx
+	jnz	nextvec
+	ret
+
+	end

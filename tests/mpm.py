@@ -139,10 +139,12 @@ def check(folder):
     run(*copy, 'area3.txt', '0:KEEP.$$$')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     before = (folder / 'boot.img').read_bytes()
-    shutil.copyfile(ROOT / 'media/mpm80-320-dev.img', folder / 'tools.img')
-    (folder / 'test.cfg').write_text((ROOT / 'media/mpm80.cfg').read_text() +
-                                    '\ndisk { drive=0 type="auto" file="boot.img" }\n'
-                                    'disk { drive=1 type="auto" file="tools.img" }\n')
+    tools = ROOT / 'media/mpm80-320-dev.img'
+    shutil.copyfile(tools, folder / 'tools.img')
+    config = (ROOT / 'media/mpm80.cfg').read_text() + (
+        '\ndisk { drive=0 type="auto" file="boot.img" }\n'
+        'disk { drive=1 type="auto" file="tools.img" readonly=%d }\n')
+    (folder / 'test.cfg').write_text(config % 1)
     with guest(folder) as con:
         def command(line, marker, prompt):
             con.command(line)
@@ -175,19 +177,25 @@ def check(folder):
             expected = 'Filename Required' if arg == 'a:' else 'Invalid File Name'
             assert expected in screen.split('0A>' + line)[-1], screen
         print('PASS ED rejects reserved names, wildcard, extra filename and missing name', flush=True)
+        command('pip b:copy.txt=keep.bak', 'ERROR - MAKE FILE NONRECOVERABLE - B:COPY.$$$', '0A>')
         report = command('ver80', 'Machine (8080)', '0A>')
-        for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xC1FD)',
-                      'TPA Size (48.2K)'):
+        for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xC2FD)',
+                      'TPA Size (48.4K)'):
             assert field in report, report
-        # The DPH and subsequent disk buffers are mutable. Compare only code.
+        # Compare both code regions around the mutable disk structures.
         symbols = (KERNEL / 'v20bios.sym').read_bytes().split()
-        code_size = int(symbols[symbols.index(b'DPH') - 1], 16) - 0xf800
-        assert 51 < code_size <= 2048
-        con.send(f'save "resident.bin" bin 1000:f800 {code_size:x}')
-        con.wait('0A>', prompt=True)
-    assert (folder / 'resident.bin').read_bytes() == (KERNEL / 'v20bios.com').read_bytes()[:code_size]
+        bios = (KERNEL / 'v20bios.com').read_bytes()
+        def offset(name):
+            return int(symbols[symbols.index(name) - 1], 16) - 0xf800
+
+        assert 51 < offset(b'DPH') < offset(b'HDALV')
+        assert offset(b'HDALV') + 1024 <= offset(b'BIOSINI') < len(bios) <= 2048
+        for start, end in ((0, offset(b'DPH')), (offset(b'BIOSINI'), len(bios))):
+            assert con.read(f'1000:{0xf800 + start:x}', end - start,
+                            time.monotonic() + 3) == bios[start:end]
     assert (folder / 'boot.img').read_bytes() == before
-    print('PASS resident CBIOS code and unchanged disk')
+    assert (folder / 'tools.img').read_bytes() == tools.read_bytes()
+    print('PASS resident CBIOS code, read-only error recovery and unchanged disks')
 
     # Use a second boot so the existing no-write check stays independent.
     # Distinct whole records span logical tracks and end partway into a sector.
@@ -202,6 +210,7 @@ def check(folder):
     run(*copy, 'demo.asm', '0:DEMO.ASM')
     run(*copy, 'demo.asm', '0:OMIT.ASM')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
+    (folder / 'test.cfg').write_text(config % 0)
     with guest(folder) as con:
         boot(con)
         con.command('b:mbasic80')
