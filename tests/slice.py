@@ -25,7 +25,7 @@ def prepare(folder):
 
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
     convert('untwist', media / 'mpm80-320.img', 'raw.img')
-    run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
+    run(*copy, 'raw.img', '0:MPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (ROOT / 'kernel/mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/spin.prl', '0:SPIN.PRL')
     run(*copy, 'raw.img', ROOT / 'tests/spin/spin.prl', '0:LONGNAME.PRL')

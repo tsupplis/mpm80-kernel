@@ -1,4 +1,4 @@
-"""Run DFORM against disposable floppies and boot one after installing CPM.SYS."""
+"""Run DFORM against disposable floppies and boot one after installing MPM.SYS."""
 from pathlib import Path
 import shutil
 import tempfile
@@ -73,15 +73,29 @@ def check(folder):
 
     with guest(folder) as con:
         con.wait('0A>', at_cursor=True)
-        con.command('pip b:cpm.sys=a:cpm.sys')
-        con.wait('0A>pip b:cpm.sys=a:cpm.sys', prompt=True, timeout=30)
+        con.command('pip b:mpm.sys=a:mpm.sys')
+        con.wait('0A>pip b:mpm.sys=a:mpm.sys', prompt=True, timeout=30)
+        con.command('dir b:')
+        con.wait('MPM      SYS', prompt=True)
+    shutil.copyfile(target, boot)
+    with guest(folder) as con:
+        screen = con.wait('0A>', at_cursor=True)
+        assert 'Loading MPM.SYS' in screen and 'MP/M II V2.0' in screen, screen
+    print('PASS copied MPM.SYS using PIP and booted the formatted disk as A:', flush=True)
+
+    # Rename all extents using the running system, then cold boot the same disk.
+    shutil.copyfile(source, boot)
+    with guest(folder) as con:
+        con.wait('0A>', at_cursor=True)
+        con.command('ren b:cpm.sys=b:mpm.sys')
+        con.wait('0A>ren b:cpm.sys=b:mpm.sys', prompt=True)
         con.command('dir b:')
         con.wait('CPM      SYS', prompt=True)
     shutil.copyfile(target, boot)
     with guest(folder) as con:
         screen = con.wait('0A>', at_cursor=True)
-        assert 'MP/M II V2.0' in screen, screen
-    print('PASS copied CPM.SYS using PIP and booted the formatted disk as A:', flush=True)
+        assert 'Loading CPM.SYS' in screen and 'MP/M II V2.0' in screen, screen
+    print('PASS cold boot from CPM.SYS on the formatted floppy', flush=True)
 
 
 if __name__ == '__main__':

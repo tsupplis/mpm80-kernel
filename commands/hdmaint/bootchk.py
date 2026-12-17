@@ -8,8 +8,8 @@ def normalize(source, destination):
     # No executable data is removed. Unexpected declarations fail the build.
     expected = {
         "mbr": [b":02000085006019", b":02000085000079"],
-        "ldlarge": [],
-        "btlarge": [b":0200008507C0B2", b":02000085302029"],
+        "loader": [],
+        "bootsect": [b":0200008507C0B2", b":02000085302029"],
     }[source.stem]
     lines = source.read_bytes().splitlines()
     declarations = [line for line in lines if len(line) >= 9 and line.startswith(b":")

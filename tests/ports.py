@@ -138,7 +138,7 @@ def check(folder):
     twist = (sys.executable, ROOT / 'tools/pack_floppy_order.py')
     copy = ('cpmcp', '-T', 'raw', '-f', 'cpm86-320')
     run(*twist, 'untwist', media / 'mpm80-320.img', 'raw.img')
-    run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
+    run(*copy, 'raw.img', '0:MPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     run(*copy, 'raw.img', '0:PIP.PRL', 'pip.prl')
     assert (folder / 'pip.prl').read_bytes() == (ROOT / 'commands/pip/pip.prl').read_bytes()

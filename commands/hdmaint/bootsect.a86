@@ -1,6 +1,4 @@
-; Maintained secondary boot: load the label and full six-KiB loader.
-; Real instructions retain the original layout; make check verifies every byte.
-; Later OEM boot sources explain the design but are not substituted here.
+; Partition bootstrap. Load the disk label and the full 6 KiB loader.
 
 ; Absolute far-transfer target (declaration only).
 	cseg	7c0h

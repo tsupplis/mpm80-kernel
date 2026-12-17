@@ -35,6 +35,7 @@ __pycache__/
 /commands/*/*.lo
 /commands/*/*.prl.in
 /commands/*/x0200.asm
+/commands/dform/*.h86
 /commands/hdmaint/*.h86
 /commands/hdmaint/*.f86
 /commands/hdmaint/hdboot.asm

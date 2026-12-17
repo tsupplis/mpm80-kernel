@@ -2,12 +2,11 @@ TNYLPO=tnylpo
 MAC=$(TNYLPO) -n ../dev/mac80.com
 HEXCOM=pcdev_hexcom
 ASM86 ?= cpm86_asm86
-H862BIN ?= pcdev_h862bin
 GENCMD ?= cpm86_gencmd
 
 .PHONY: all check clean
 .DELETE_ON_ERROR:
-all: mpm.sys boot.bin loader.bin
+all: mpm.sys
 
 v20bios.hex xios.hex: map80.lib svc80.lib
 pcvideo.h86: profile.lib
@@ -31,8 +30,6 @@ pcdisk.h86: pcdisks.lib
 	$(ASM86) $*
 	test -s $@
 
-%.bin: %.h86
-	$(H862BIN) $< $@
 
 # One banked link places CSEG before the common data of both components.
 # Keep RBDOS last, directly after the dispatch slots owned by CLBDOS.

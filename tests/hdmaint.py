@@ -42,8 +42,8 @@ def check_volume(image, slot, start, count):
     assert struct.unpack_from('<II', image, pos+8) == (start*68, count*68)
     assert image[pos+1:pos+4] == bytes([0, 1, start])
     first = start * CYL
-    assert image[first:first+1024] == (STAGES / 'btlarge.bin').read_bytes() * 2
-    assert image[first+2048:first+8192] == (STAGES / 'ldlarge.bin').read_bytes()
+    assert image[first:first+1024] == (STAGES / 'bootsect.bin').read_bytes() * 2
+    assert image[first+2048:first+8192] == (STAGES / 'loader.bin').read_bytes()
     label = image[first+1536:first+2048]
     assert sum(struct.unpack('<256H', label)) % 65536 == 0
     assert struct.unpack_from('<HHBB', label, 33) == (start, count, 4, 17)
@@ -204,7 +204,7 @@ def check(folder):
 
     with guest(folder) as con:
         con.wait('0A>', at_cursor=True)
-        for name in ('cpm.sys', 'hdmaint.prl', 'ver80.prl'):
+        for name in ('mpm.sys', 'hdmaint.prl', 'ver80.prl'):
             line = f'pip c:{name}=a:{name}'
             if name == 'ver80.prl':
                 line += '[r]'  # PIP preserves SYS. Check VER80 by running it after boot.
@@ -212,7 +212,7 @@ def check(folder):
             screen = con.wait(line, prompt=True, timeout=35)
             assert 'ERROR' not in screen, screen
         con.command('dir c:')
-        screen = con.wait('CPM      SYS', prompt=True)
+        screen = con.wait('MPM      SYS', prompt=True)
         assert 'HDMAINT  PRL' in screen, screen
     installed = primary.read_bytes()
     assert floppy.read_bytes() == source.read_bytes()
@@ -220,7 +220,7 @@ def check(folder):
     cfg.write_text(config.replace('boot = 0', 'boot = 128'))
     with guest(folder) as con:
         screen = con.wait('0C>', at_cursor=True)
-        assert 'MP/M II V2.0' in screen
+        assert 'Loading MPM.SYS' in screen and 'MP/M II V2.0' in screen
         switch(con, 1)
         con.wait('0C>', at_cursor=True)
         con.command('ver80')
@@ -232,6 +232,19 @@ def check(folder):
         option(con, '3', '0C>')
     assert primary.read_bytes() == installed and second.read_bytes() == updated
     print('PASS PIP installation, floppy-free C: boot on both consoles and read-only HDMAINT', flush=True)
+
+    cfg.write_text(floppy_config)
+    with guest(folder) as con:
+        con.wait('0A>', at_cursor=True)
+        con.command('ren c:cpm.sys=c:mpm.sys')
+        con.wait('0A>ren c:cpm.sys=c:mpm.sys', prompt=True)
+        con.command('dir c:')
+        con.wait('CPM      SYS', prompt=True)
+    cfg.write_text(config.replace('boot = 0', 'boot = 128'))
+    with guest(folder) as con:
+        screen = con.wait('0C>', at_cursor=True)
+        assert 'Loading CPM.SYS' in screen and 'MP/M II V2.0' in screen, screen
+    print('PASS cold boot from CPM.SYS on the hard disk without a floppy', flush=True)
 
 
 if __name__ == '__main__':

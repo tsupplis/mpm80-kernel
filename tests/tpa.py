@@ -16,7 +16,7 @@ from mpm import KERNEL, ROOT, attach_roms, guest
 def check_link():
     """Relocate the SPR independently and verify the GENSYS vector transfers."""
     kernel = (KERNEL / 'mpm.sys').read_bytes()
-    print(f'CPM.SYS {sha256(kernel).hexdigest()} fastcopy={symbol("FASTCOPY")}', flush=True)
+    print(f'MPM.SYS {sha256(kernel).hexdigest()} fastcopy={symbol("FASTCOPY")}', flush=True)
     obj = KERNEL / 'obj/mpm'
     image = bytes(0x8400) + (obj / 'system.bin').read_bytes()
     assert kernel.endswith(image[0x8400:]) and len(kernel) == 44928
@@ -112,7 +112,7 @@ def check(folder):
     twist = ROOT / 'tools/pack_floppy_order.py'
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
     run(sys.executable, twist, 'untwist', media / 'mpm80-320.img', 'raw.img')
-    run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
+    run(*copy, 'raw.img', '0:MPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == kernel
     (folder / 'dma.com').write_bytes(writer())
     run(*copy, 'raw.img', 'dma.com', '0:DMA.COM')

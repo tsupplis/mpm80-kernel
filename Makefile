@@ -32,6 +32,7 @@ DEV_IMGS = $(foreach s,$(SIZES),mpm80-$(s)-dev.img)
 .PHONY: media images dist test test-320 test-720 test-1440
 media: kernel commands
 	$(MAKE) -C media
+	@dd if=media/mpm80-320.img bs=4096 count=1 2>/dev/null | cmp - commands/dform/boottrk.bin
 
 images: media
 	$(MAKE) $(OS_IMGS) $(DEV_IMGS)

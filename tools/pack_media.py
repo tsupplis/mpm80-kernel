@@ -1,6 +1,6 @@
 """Build one OS or development floppy, using the CP/M-86 on-disk layout.
 
-Inputs are passed explicitly by Make. The OS kernel is installed as CPM.SYS.
+Inputs are passed explicitly by Make. The OS kernel is installed as MPM.SYS.
 A development floppy has the same boot-track geometry marker for BIOS login.
 Publish only after cpmtools has installed every file on the temporary image.
 """
@@ -34,7 +34,7 @@ def build(args):
                 out.write(loader)
         copy = ['cpmcp', '-T', 'raw', '-f', fmt, image]
         if args.system:
-            subprocess.run([*copy, args.system, '0:CPM.SYS'], check=True)
+            subprocess.run([*copy, args.system, '0:MPM.SYS'], check=True)
         subprocess.run([*copy, *args.files, '0:'], check=True)
         if args.sys_attr:
             # MP/M searches user 0 for system commands after a USER change.

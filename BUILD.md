@@ -47,14 +47,12 @@ GENMOD compares two builds one page apart to produce the map.
 | STAT, SUBMIT | Keep MP/M disk reporting and command queue handling separate. |
 | DUMP, VER80 | Compare output and fixes individually. The entry points and system information differ. |
 
-DFORM is an MP/M PRL using the private BDOS 51 calls below. Its local
-`commands/dform/boot.dat` contains the first 4,096 bytes of the 320 KiB
-OS image. The build inserts this data into the reserved end of the
-module before its relocation bitmap. Only the two geometry bytes vary
-by target format. If the boot stages change, refresh this snapshot.
-`tests/dform.py` compares the formatted images against the boot tracks
-built from the current kernel sources. The command build needs no kernel
-outputs or mounted source disk.
+DFORM uses the private BDOS 51 calls below. It assembles `bootsect.a86`
+and `loader.a86` in `commands/dform/` and inserts the generated 4,096-byte
+`boottrk.bin` before the PRL relocation bitmap. Only the two geometry
+bytes vary by format. The media build uses the same two stages. The
+top-level build compares the first track of the 320 KiB image with
+`boottrk.bin`. The guest tests in `tests/dform.py` check all three formats.
 
 HDMAINT builds its MBR, partition boot sector and loader from the three
 local A86 sources in `commands/hdmaint/`. The build verifies their sizes,
@@ -130,7 +128,7 @@ after sector writes and formatting on all three floppy profiles.
 
 ## Two-console system
 
-All three OS images contain `kernel/mpm.sys` as `CPM.SYS`. The supplied
+All three OS images contain `kernel/mpm.sys` as `MPM.SYS`. The supplied
 `media/mpm80.cfg` sets the required 256 KiB of RAM. GENSYS builds a system
 with two TMPs and two application banks in `kernel/obj/mpm/`.
 
@@ -184,7 +182,7 @@ start there in user 0. SYSDAT+196 retains the GENSYS temporary-file drive.
 checks both prompts and reads distinct files from the selected hard disks.
 This tests the kernel handoff independently of any hard disk bootstrap.
 `tests/hdmaint.py` creates a partition on a disposable disk, copies
-`CPM.SYS` and commands with PIP, then boots through the installed MBR
+`MPM.SYS` and commands with PIP, then boots through the installed MBR
 without a floppy or register overrides. It checks both consoles at
 `0C>`, runs VER80 and verifies that HDMAINT cannot modify the disk.
 

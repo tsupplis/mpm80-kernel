@@ -45,7 +45,7 @@ def check(folder):
     twist = (sys.executable, ROOT / 'tools/pack_floppy_order.py')
     copy = ('cpmcp', '-T', 'raw', '-f', 'cpm86-320')
     run(*twist, 'untwist', media / 'mpm80-320.img', 'a.raw')
-    assert fetch('a.raw', 'cpm.sys') == (KERNEL / 'mpm.sys').read_bytes()
+    assert fetch('a.raw', 'mpm.sys') == (KERNEL / 'mpm.sys').read_bytes()
     for tool in ('pip', 'ren', 'prlcom', 'cls'):
         assert fetch('a.raw', tool + '.prl') == (ROOT / 'commands' / tool / (tool + '.prl')).read_bytes()
 

@@ -20,7 +20,7 @@ def prepare(folder, rtc=True):
     twist = ROOT / 'tools/pack_floppy_order.py'
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
     run(sys.executable, twist, 'untwist', media / 'mpm80-320.img', 'raw.img')
-    run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
+    run(*copy, 'raw.img', '0:MPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/delay.prl', '0:DELAY.PRL')
     if rtc:

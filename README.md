@@ -29,9 +29,9 @@ The kernel and all 34 MP/M commands build from source. The distribution includes
 
 ## Boot
 
-Work on a copy of the OS disk. The loader searches users 0–15, so keep a single `CPM.SYS` in user 0.
-Every OS disk uses the same two-console kernel. The build copies `kernel/mpm.sys`
-to `CPM.SYS`. The shared PC loader looks for `CPM.SYS` first and then `CCPM.SYS`.
+Each OS disk contains the two-console kernel as `MPM.SYS` in user 0.
+The floppy and hard disk loaders try `CPM.SYS`, then `CCPM.SYS`, then
+`MPM.SYS`. Use a disk without either higher-priority file to boot MP/M.
 Run `make test` to boot the 320 KiB pair.
 
 MP/M sets the system drive and both consoles' initial drive from the boot
@@ -45,7 +45,7 @@ The system drive stays fixed until reboot. The temporary-file drive remains A:.
 The following session was captured on the 320 KiB image under PCE.
 
 ```text
-Loading CPM.SYS..
+Loading MPM.SYS..
 
 MP/M II V2.0
 Copyright (C) 1981, Digital Research
@@ -325,7 +325,7 @@ To boot the new disk, copy the kernel from user 0 after a successful
 format. These commands assume the OS disk is in A:.
 
 ```text
-0A>PIP B:CPM.SYS=A:CPM.SYS
+0A>PIP B:MPM.SYS=A:MPM.SYS
 0A>DIR B:
 ```
 
@@ -343,7 +343,7 @@ These steps assume two floppy drives and a blank first hard disk, C:.
    The `[R]` option lets PIP read commands marked SYS.
 
 ```text
-0A>PIP C:CPM.SYS=A:CPM.SYS
+0A>PIP C:MPM.SYS=A:MPM.SYS
 0A>PIP C:=A:*.PRL[R]
 ```
 

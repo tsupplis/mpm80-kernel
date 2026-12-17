@@ -165,10 +165,10 @@ def check(folder, audit, fixed, before_refresh=None, after_boot=None, extra=()):
     twist = ROOT / 'tools/pack_floppy_order.py'
     run(sys.executable, twist, 'untwist', media / 'mpm80-320.img', 'raw.img')
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
-    run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
+    run(*copy, 'raw.img', '0:MPM.SYS', 'boot.sys')
     kernel = (KERNEL / 'mpm.sys').read_bytes()
     assert (folder / 'boot.sys').read_bytes() == kernel
-    print(f'CPM.SYS {hashlib.sha256(kernel).hexdigest()} fastcopy={symbol("FASTCOPY")}', flush=True)
+    print(f'MPM.SYS {hashlib.sha256(kernel).hexdigest()} fastcopy={symbol("FASTCOPY")}', flush=True)
     data = b''.join(f'{i:04d}'.encode() + bytes([65 + i % 26]) * 122 + b'\r\n' for i in range(41))
     (folder / 'seed.txt').write_bytes(data)
     (folder / 'batch.sub').write_bytes(b'PIP FINAL.TXT=COPY.TXT\r\nCONSOLE\r\n\x1a')

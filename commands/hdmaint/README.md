@@ -1,7 +1,7 @@
 # HDMAINT for MP/M-80
 
 HDMAINT prepares a Digital Research type DBh primary partition and installs
-the boot code. Copy `CPM.SYS` separately. For a new disk, follow the
+the boot code. Copy `MPM.SYS` separately. For a new disk, follow the
 [installation steps](../../README.md#install-mpm-on-a-blank-hard-disk).
 
 **Back up the entire disk before making changes.** Boot from floppy to edit

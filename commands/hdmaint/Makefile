@@ -40,7 +40,7 @@ x0200.asm: x0100.asm Makefile
 	perl -pe 's/^offset\tequ\t0000h/offset\tequ\t0100h/' $< > $@
 	! cmp -s $< $@
 
-STAGES=mbr.bin btlarge.bin ldlarge.bin
+STAGES=mbr.bin bootsect.bin loader.bin
 MODULES=hdmain.obj hdcon.obj part.obj volume.obj hdio.obj hdboot.obj
 
 %.h86: %.a86 Makefile

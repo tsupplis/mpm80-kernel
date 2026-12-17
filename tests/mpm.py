@@ -168,9 +168,9 @@ def check(folder):
     os_files = commands('abort asm80 cls console dform dir dskreset dump ed edix era eraq hdmaint help80 hexcom more mpmstat '
                         'pip printer prlcom rdt ren sched sdir set show spool stat stopsplr '
                         'submit tod type user ver80')
-    os_files['cpm.sys'] = KERNEL / 'mpm.sys'
+    os_files['mpm.sys'] = KERNEL / 'mpm.sys'
     verify_disk('logical.img', os_files)
-    print('PASS native MP/M as CPM.SYS and 34 PRL commands', flush=True)
+    print('PASS native MP/M as MPM.SYS and 34 PRL commands', flush=True)
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed hexcom pip submit')

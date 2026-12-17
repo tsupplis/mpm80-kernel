@@ -21,7 +21,7 @@ def check(folder):
     shutil.copyfile(media / 'diskdefs', folder / 'diskdefs')
     convert('untwist', media / 'mpm80-320.img', 'raw.img')
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
-    run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
+    run(*copy, 'raw.img', '0:MPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     # Use different input and output on each bank. Both files belong to
     # user 0, the initial user area on both consoles.
@@ -39,7 +39,7 @@ def check(folder):
     shutil.copyfile(folder / 'boot.img', folder / 'work.img')
     config = (media / 'mpm80.cfg').read_text()
     (folder / 'test.cfg').write_text(config + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
-    print('PASS banked kernel installed as CPM.SYS', flush=True)
+    print('PASS banked kernel installed as MPM.SYS', flush=True)
 
     with guest(folder) as con:
         def select(n):
@@ -88,7 +88,7 @@ def check(folder):
 
         # Sample page zero through both TMP sign-ons. Waiting for the first
         # prompt alone can miss console 1 briefly appearing on the display.
-        con.wait('Loading CPM.SYS')
+        con.wait('Loading MPM.SYS')
         limit = time.monotonic() + 20
         while time.monotonic() < limit:
             screen = con.frame(limit, clocks=20000)
@@ -104,7 +104,7 @@ def check(folder):
         print('PASS console 0 stayed visible through both sign-ons', flush=True)
         # TMP prints CR, LF, LF from the loader's final column on console 0
         # and from the home position on console 1.
-        loader = next(i for i, row in enumerate(rows) if 'Loading CPM.SYS' in row)
+        loader = next(i for i, row in enumerate(rows) if 'Loading MPM.SYS' in row)
         for n, page, start in ((0, rows, loader), (1, hidden, 0)):
             banner = [row.rstrip() for row in page[start+1:start+4]]
             assert banner == ['', 'MP/M II V2.0', 'Copyright (C) 1981, Digital Research'], (n, banner)

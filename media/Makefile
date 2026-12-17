@@ -6,8 +6,8 @@ OS_CMDS = $(SYSTEM) abort asm80 cls dform dskreset dump era eraq hdmaint hexcom 
 DEV_CMDS = asm80 ed hexcom pip submit
 OS_FILES = $(foreach c,$(OS_CMDS),../commands/$(c)/$(c).prl)
 DEV_FILES = $(wildcard ../dev/*.com ../dev/*.rel) ../dev/bcload $(foreach c,$(DEV_CMDS),../commands/$(c)/$(c).prl)
-MEDIA_SRC = Makefile diskdefs ../tools/pack_media.py ../tools/pack_floppy_320.py ../tools/pack_floppy_order.py ../kernel/boot.bin ../kernel/loader.bin
-MKMEDIA = python3 -B ../tools/pack_media.py --boot ../kernel/boot.bin --loader ../kernel/loader.bin
+MEDIA_SRC = Makefile diskdefs ../tools/pack_media.py ../tools/pack_floppy_320.py ../tools/pack_floppy_order.py ../commands/dform/bootsect.bin ../commands/dform/loader.bin
+MKMEDIA = python3 -B ../tools/pack_media.py --boot ../commands/dform/bootsect.bin --loader ../commands/dform/loader.bin
 
 
 .PHONY: all clean
