@@ -1,0 +1,287 @@
+; One keystroke per CALLN. The TMP waits through MP/M between calls so a
+; partially edited command never holds the CPU or the other console.
+; DH = console, CL = key, ES:BX = TMP buffer. AL = 1 when ready for the CLI.
+	cseg
+	include pcio.lib
+	org	editorg
+	jmp	edit
+
+; The CLI queue holds 129 bytes including drive, console and terminator.
+; Each console owns its line, cursor, pending escape and last nonempty line.
+limit	equ	126
+posn	equ	limit
+lengthw	equ	posn+2
+pending	equ	lengthw+2
+oldlen	equ	pending+2
+history	equ	oldlen+2
+stride	equ	history+limit
+lines	db	0
+	rb	2*stride-1
+	db	0
+
+edit:
+	push	bx
+	mov	bx,offset lines
+	test	dh,1
+	jz	current
+	add	bx,stride
+current:
+	mov	si,posn[bx]
+	mov	di,lengthw[bx]
+	mov	al,cl
+	cmp	byte ptr pending[bx],0
+	je	ordinary
+	mov	byte ptr pending[bx],0
+	cmp	al,'A'
+	je	recall
+	cmp	al,'D'
+	je	left
+	cmp	al,'C'
+	je	right
+	cmp	al,'H'
+	je	home
+	jmp	more
+ordinary:
+	cmp	al,1bh
+	jne	keys
+	mov	byte ptr pending[bx],1
+	jmp	more
+keys:
+	cmp	al,1
+	je	left
+	cmp	al,6
+	je	right
+	cmp	al,2
+	je	toggle
+	cmp	al,1ah
+	je	finish
+	cmp	al,17h
+	jne	control
+recall:
+	or	di,di
+	jnz	finish
+	mov	di,oldlen[bx]
+	or	di,di
+	jz	more
+copyold:
+	mov	al,history[bx+si]
+	mov	[bx+si],al
+	call	put
+	inc	si
+	cmp	si,di
+	jb	copyold
+	jmps	more
+toggle:
+	or	si,si
+	jz	finish
+home:
+	call	rewind
+	jmps	more
+left:
+	or	si,si
+	jz	more
+	call	back
+	jmps	more
+right:
+	cmp	si,di
+	jae	more
+	call	next
+	jmps	more
+finish:
+	call	toend
+more:
+	mov	posn[bx],si
+	mov	lengthw[bx],di
+	pop	bx
+	xor	al,al
+	ret
+
+control:
+	cmp	al,13
+	jne	notcr
+	jmp	accept
+notcr:
+	cmp	al,10
+	je	accept
+	cmp	al,8
+	jne	notbs
+	jmp	bs
+notbs:
+	cmp	al,7fh
+	je	delete
+	cmp	al,7
+	jne	notdel
+delete:	jmp	del
+notdel:
+	cmp	al,18h
+	jne	notbeg
+	jmp	killbeg
+notbeg:
+	cmp	al,0bh
+	jne	notend
+	jmp	killend
+notend:
+	cmp	al,12h
+	je	retype
+	cmp	al,5
+	je	continue
+	cmp	al,15h
+	je	clear
+	cmp	al,3
+	je	cancel
+	cmp	al,9
+	jne	printable
+	mov	al,' '
+printable:
+	cmp	al,20h
+	jb	more
+	cmp	di,limit
+	jae	more
+	; Shift the tail backwards before inserting at the cursor.
+	push	si
+	xchg	si,di
+slide:
+	cmp	si,di
+	je	store
+	mov	ah,-1[bx+si]
+	mov	[bx+si],ah
+	dec	si
+	jmps	slide
+store:
+	pop	si
+	mov	di,lengthw[bx]
+	inc	di
+	mov	[bx+si],al
+	call	next
+	jmp	paint
+
+; Only Return submits a full line. A blank line preserves recall.
+accept:
+	call	toend
+	pop	bp
+	mov	es:byte ptr 1[bp],0
+	or	di,di
+	jz	reset
+	mov	ax,di
+	mov	es:byte ptr 1[bp],al
+	mov	oldlen[bx],di
+	xor	si,si
+save:
+	mov	al,[bx+si]
+	mov	history[bx+si],al
+	mov	es:2[bp+si],al
+	inc	si
+	cmp	si,di
+	jb	save
+reset:
+	mov	word ptr posn[bx],0
+	mov	word ptr lengthw[bx],0
+	mov	al,1
+	ret
+
+cancel:
+	xor	di,di
+	jmps	accept
+clear:
+	xor	di,di
+retype:
+	call	newrow
+	xor	si,si
+	jmp	finish
+continue:
+	call	toend
+	call	newrow
+	jmp	more
+bs:
+	or	si,si
+	jz	skip
+	call	back
+del:
+	cmp	si,di
+	jae	skip
+	mov	ax,si
+	inc	ax
+	jmps	remove
+killbeg:
+	mov	ax,si
+	push	ax
+	call	rewind
+	pop	ax
+remove:
+	; Remove [SI,AX), sliding any remaining characters to the left.
+	push	si
+	mov	di,ax
+shift:
+	cmp	di,lengthw[bx]
+	jae	shorter
+	mov	al,[bx+di]
+	mov	[bx+si],al
+	inc	si
+	inc	di
+	jmps	shift
+shorter:
+	mov	di,si
+	pop	si
+	jmps	paint
+skip:
+	jmp	more
+killend:
+	mov	di,si
+paint:
+	; Repaint only the suffix, erase any old tail and restore the cursor.
+	push	si
+	call	toend
+wipe:
+	cmp	si,lengthw[bx]
+	jae	restore
+	mov	al,' '
+	call	put
+	inc	si
+	jmps	wipe
+restore:
+	pop	cx
+backto:
+	cmp	si,cx
+	je	skip
+	call	back
+	jmps	backto
+rewind:
+	or	si,si
+	jz	done
+	call	back
+	jmps	rewind
+toend:
+	cmp	si,di
+	jae	done
+	call	next
+	jmps	toend
+done:	ret
+next:
+	mov	al,[bx+si]
+	inc	si
+	jmps	put
+back:
+	dec	si
+	mov	al,8
+	jmps	put
+newrow:
+	mov	al,13
+	call	put
+	mov	al,10
+put:
+	push	bx
+	push	cx
+	push	dx
+	push	si
+	push	di
+	push	es
+	mov	cl,al
+	call	vidput
+	pop	es
+	pop	di
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+	ret
+	end

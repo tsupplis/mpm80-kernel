@@ -19,10 +19,10 @@ def check(folder):
     media = ROOT / 'media'
     attach_roms(folder)
     shutil.copyfile(media / 'diskdefs', folder / 'diskdefs')
-    convert('untwist', media / 'mpm80-dual.img', 'raw.img')
+    convert('untwist', media / 'mpm80-320.img', 'raw.img')
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
-    assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'dual.sys').read_bytes()
+    assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     # Use different input and output on each bank. Both files belong to
     # user 0, where EDIX and VER80 are installed as ordinary PRLs.
     for name in ('first', 'second'):
@@ -32,7 +32,7 @@ def check(folder):
     (folder / 'scroll').write_bytes(('\r\n'.join(lines) + '\r\n\x1a').encode())
     run(*copy, 'raw.img', 'scroll', '0:SCROLL.TXT')
     convert('twist', 'raw.img', 'boot.img')
-    config = (media / 'mpmdual.cfg').read_text()
+    config = (media / 'mpm80.cfg').read_text()
     (folder / 'test.cfg').write_text(config + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
     print('PASS banked kernel installed as CPM.SYS', flush=True)
 

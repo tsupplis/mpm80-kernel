@@ -4,6 +4,7 @@
 /kernel/*.h86
 /kernel/v20bios.com
 /kernel/obj/
+/kernel/layout.lib
 /kernel/mpm.sys
 /kernel/mpm80k.cmd
 /kernel/xios.com
@@ -33,9 +34,6 @@ __pycache__/
 /commands/*/*.lo
 /commands/*/*.prl.in
 /commands/*/x0200.asm
-/kernel/dual.sys
-/kernel/dual.cmd
-/media/mpmdual.cfg
 /tests/spin/*.com
 /tests/spin/*.bin
 /tests/spin/*.hex

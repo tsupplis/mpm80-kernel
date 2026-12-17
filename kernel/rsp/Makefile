@@ -1,4 +1,4 @@
-# Optional MP/M II resident processes. GENSYS does not load these by default.
+# GENSYS loads ABORT, MPMSTAT and SCHED. SPOOL is built for checks only.
 TNYLPO ?= tnylpo
 ISIS ?= isis
 PLM80 = :F1:plm80

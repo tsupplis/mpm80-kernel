@@ -24,14 +24,14 @@ def prepare(folder):
         run(sys.executable, twist, direction, src, dest)
 
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
-    convert('untwist', media / 'mpm80-dual.img', 'raw.img')
+    convert('untwist', media / 'mpm80-320.img', 'raw.img')
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
-    assert (folder / 'boot.sys').read_bytes() == (ROOT / 'kernel/dual.sys').read_bytes()
+    assert (folder / 'boot.sys').read_bytes() == (ROOT / 'kernel/mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/spin.prl', '0:SPIN.PRL')
     (folder / 'demo.txt').write_bytes(b'editor\r\n\x1a')
     run(*copy, 'raw.img', 'demo.txt', '0:DEMO.TXT')
     convert('twist', 'raw.img', 'boot.img')
-    cfg = (media / 'mpmdual.cfg').read_text()
+    cfg = (media / 'mpm80.cfg').read_text()
     (folder / 'test.cfg').write_text(cfg + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
 
     def verify():

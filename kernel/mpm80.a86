@@ -1,19 +1,13 @@
 ; MP/M-80 on the NEC V20/V30. The PC loader enters at 0051:2500h.
 ; The native image starts with the CBIOS and holds the GENSYS payload
-; at 3B00h. Install it before clearing the guest on an 80 KiB machine,
-; where the lower part of the guest overlaps that temporary copy.
+; at 3B00h. Install it in bank zero above the two application banks.
 	cseg
-	include profile.lib
+	include layout.lib
 	include map80.lib
 	include pcio.lib
 trkseg	equ	0500h
 trkbuf	equ	(trkseg-0051h)*16
-	if dual
 mpmbase	equ	08200h
-	endif
-	if 1-dual
-mpmbase	equ	09900h
-	endif
 xdos	equ	0c600h
 payload	equ	03b00h
 	org	2500h
@@ -31,7 +25,7 @@ entry:	cli
 	mov	si,offset badcpu
 	jmps	stop
 start:	int	12h
-	cmp	ax,80+dual*176	; 80 KiB single, 256 KiB dual
+	cmp	ax,256		; native PC code and three 64 KiB banks
 	jae	memory
 	mov	si,offset badram
 stop:	lodsb
@@ -49,10 +43,8 @@ memory:	sub	ax,64
 	mov	cl,6
 	shl	ax,cl
 	mov	bank,ax
-	if dual
 	mov	rootseg,ax
 	call	eraseall
-	endif
 	call	drivecount
 	mov	nfloppy,al
 	call	initdpt
@@ -69,10 +61,8 @@ memory:	sub	ax,64
 	xor	ax,ax
 	mov	cx,mpmbase/2
 	rep	stosw
-	if dual
 	call	initrtc
 	xor	ax,ax
-	endif
 
 ; BRKEM enters XDOS directly. Its first instructions install the
 ; system stack. CALLN 82h continues to serve the CBIOS at F800h.
@@ -83,9 +73,7 @@ memory:	sub	ax,64
 	mov	es:word ptr .202h,ax
 	mov	es:word ptr .208h,offset trap
 	mov	es:word ptr .20ah,cs
-	if dual
 	call	settick
-	endif
 	sti
 	call	vidinit
 	mov	ds,bank
@@ -93,12 +81,7 @@ memory:	sub	ax,64
 	jmps	halt
 
 badcpu	db	13,10,'MP/M-80 requires a V20/V30.',13,10,0
-	if 1-dual
-badram	db	13,10,'MP/M-80 requires 80K RAM.',13,10,0
-	endif
-	if dual
 badram	db	13,10,'Banked MP/M-80 requires 256K RAM.',13,10,0
-	endif
 
 ; The banked XIOS also selects the active 8080 segment with service 15.
 ; MP/M owns warm boot. Preserve BP (the 8080 stack) across ROM calls.
@@ -114,7 +97,6 @@ trap:	sti
 	push	cs
 	pop	ds
 	cld
-	if dual
 	cmp	al,15
 	jb	normal
 	je	banksel
@@ -123,12 +105,17 @@ trap:	sti
 	call	warmvec
 	jmps	done
 services:
+	cmp	al,20
+	jne	clocksvc
+	mov	es,bank
+	call	editkey
+	jmps	done
+clocksvc:
 	cmp	al,19
 	ja	reject
 	call	timesvc
 	jmps	done
 normal:
-	endif
 	cmp	al,2
 	jb	reject
 	cmp	al,14
@@ -146,7 +133,6 @@ done:	pop	di
 	pop	ds
 	iret
 
-	if dual
 common	equ	dualbas
 rootseg dw	0
 ; Bank zero already holds the installed image. Seed the other banks
@@ -225,7 +211,6 @@ resume:
 	mov	14[bp],ax	; DS
 	mov	18[bp],ax	; CS
 	jmp	done
-	endif
 
 status:	cmp	al,2
 	jnz	conin
@@ -239,12 +224,7 @@ conin:	cmp	al,3
 conout:	cmp	al,4
 	jnz	settrk
 	call	vidput
-	if dual
 	jmp	outdone
-	endif
-	if 1-dual
-	ret
-	endif
 settrk:	cmp	al,9
 	jne	trackcall
 	call	selectdisk
@@ -618,7 +598,6 @@ FD160	equ	offset $
 FD320	equ	FD160+15
 FDTABLES equ	FD320+15
 	include pcdisks.lib
-	if dual
 ; XIOS SYSTEMINIT has installed the direct BIOS warm-boot jump in
 ; bank zero. The CLI leaves 0000h untouched in zero-based segments.
 ; Give each user bank its own three bytes without copying the DMA or
@@ -904,5 +883,4 @@ rtcdate	dw	0
 rtchm	dw	0
 rtcsec	db	0
 months	db	31,28,31,30,31,30,31,31,30,31,30,31
-	endif
 	end

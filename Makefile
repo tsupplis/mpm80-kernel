@@ -7,6 +7,11 @@ check: all
 	$(MAKE) -C commands check
 	$(MAKE) -C kernel/rsp check
 	python3 tests/mpm.py
+	python3 tests/edit.py
+	python3 tests/dual.py
+	$(MAKE) -C tests/spin check
+	python3 tests/slice.py
+	python3 tests/clock.py
 clean:
 	$(MAKE) -C tests/spin clean
 	$(MAKE) -C kernel clean
@@ -41,18 +46,3 @@ dist: images
 test: test-320
 test-320 test-720 test-1440: test-%: media
 	./media/mpm80 $*
-
-# Experimental dual-console image, separate from the release disk set.
-.PHONY: dual check-dual test-dual
-dual: commands
-	$(MAKE) -C kernel dual.sys boot.bin loader.bin
-	$(MAKE) -C media dual
-
-check-dual: dual
-	python3 tests/dual.py
-	$(MAKE) -C tests/spin check
-	python3 tests/slice.py
-	python3 tests/clock.py
-
-test-dual: dual
-	./media/mpm80 dual

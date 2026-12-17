@@ -343,10 +343,6 @@ tmp:
 ;        call co ('>');
 	MVI	e,3EH
 	call	co
-;        buf(0) = 100;
-	LXI	H,0H    ; BUF
-	DAD	SP
-	MVI	M,100
 ;        if not submit$flag then
 	call	lclsubflgadr
 	jnz	@1
@@ -511,27 +507,23 @@ tmp:
 ;        if not submit$flag then
 ;        do;
 @6:
-;          call read$bu (.buf);
-	LXI	H,0H    ; BUF
-	DAD	SP
-	mvi	m,80h
-	xchg
-;
-;  The following stack swap is done to prevent destruction
-; of the TMP process descriptor by the stack.  The stack used
-; during read$bu overlays the TMP fcb and the end of the
-; line buffer.  Note that the line buffer length is reduced
-; from 128 to 100 bytes.
-;
-;	lxi	h,00a2h
-;	dad	sp
-;	sphl
-	mvi	c,10
+	; Read one raw character at a time through the MP/M dispatcher.
+	; SUBMIT and startup commands enter at @9, bypassing prompt history.
+	mvi	c,6
+	mvi	e,0fdh
 	call	bdos
-;	lxi	h,-00a2h
-;	dad	sp
-;	sphl
-
+	mov	c,a
+	lxi	h,0a6h
+	dad	sp
+	mov	d,m	; console
+	lxi	h,0
+	dad	sp	; TMP buffer
+	mvi	a,20
+	db	0edh,0edh,82h	; native editor returns nonzero on Return
+	ora	a
+	jz	@6
+	mvi	e,0dh
+	call	co
 ;        end;
 @9:
 ;        if (buf(1) <> 0) and
@@ -729,6 +721,4 @@ patch:
 	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-
 	END

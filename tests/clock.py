@@ -1,4 +1,4 @@
-"""Check the dual MP/M clock and scheduler against the guest's BIOS ticks."""
+"""Check the MP/M clock and scheduler against the guest's BIOS ticks."""
 from datetime import datetime, timedelta
 from pathlib import Path
 import shutil
@@ -19,12 +19,12 @@ def prepare(folder, rtc=True):
     shutil.copyfile(media / 'diskdefs', folder / 'diskdefs')
     twist = ROOT / 'tools/pack_floppy_order.py'
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320']
-    run(sys.executable, twist, 'untwist', media / 'mpm80-dual.img', 'raw.img')
+    run(sys.executable, twist, 'untwist', media / 'mpm80-320.img', 'raw.img')
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
-    assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'dual.sys').read_bytes()
+    assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/delay.prl', '0:DELAY.PRL')
     run(sys.executable, twist, 'twist', 'raw.img', 'boot.img')
-    config = (media / 'mpmdual.cfg').read_text()
+    config = (media / 'mpm80.cfg').read_text()
     assert 'rtc = 1' in config
     if not rtc:
         config = config.replace('rtc = 1', 'rtc = 0')

@@ -1,71 +1,32 @@
 ; MP/M II. Resident PC CBIOS in F800-FFFF.
-	maclib profile
 	maclib map80
-	if dual
 	org dualbas
-	endif
-	if 1-dual
-	org 0c500h
-	endif
 	jmp vectors
 	jmp warm
 	jmp biobase+6
-	if 1-dual
-	jmp biobase+9
-	endif
-	if dual
 	jmp getkey
-	endif
 	jmp biobase+12
 	jmp noop
 	jmp noop
-	if 1-dual
-	jmp biobase+9
-	endif
-	if dual
 	jmp getkey
-	endif
 	jmp biobase+24
 	jmp biobase+27
 	jmp biobase+30
 	jmp biobase+33
 	jmp biobase+36
-	if 1-dual
-	jmp biobase+39
-	jmp biobase+42	; synchronous WRITE, same DMA bank as READ
-	endif
-	if dual
 	jmp rdrec
 	jmp wrrec
-	endif
 	jmp biobase+45
 	jmp biobase+48
-; Memory selection and device polling. The PC timer slices user code in the dual build.
-	if 1-dual
-	jmp noop
-	jmp biobase+6
-	endif
-	if dual
+; Memory selection and device polling. The PC timer slices user code.
 	jmp selmem
 	jmp poll
-	endif
-	if 1-dual
-	jmp noop
-	jmp noop
-	endif
-	if dual
 	jmp startclk
 	jmp stopclk
-	endif
 	jmp exitreg
 	jmp maxcon
 	jmp init
-	if 1-dual
-	db 0,0,0
-	endif
-	if dual
 	jmp slice
-	endif
 
 ; GENSYS patches the four links and system data pointer after WBOOT.
 vectors: jmp warm
@@ -76,21 +37,18 @@ xdos:	jmp 0
 	dw 0
 warm:	mvi c,0
 	jmp xdos
-maxcon:	mvi a,1+dual
+maxcon:	mvi a,2
 	ret
 ; SYSTEMINIT receives the direct warm boot entry in HL.
 init:	mvi a,0c3h
 	sta 0
 	shld 1
-	if dual
 	mvi a,16	; copy the warm-boot vector to both user banks
 	db 0edh,0edh,82h
-	endif
 	ret
 exitreg:	ei
 noop:	ret
 
-	if dual
 ; D holds the caller's console. Yield through XDOS poll device while
 ; waiting so the other TMP or its application can run.
 getkey:	call biobase+6
@@ -169,5 +127,4 @@ signal:	di
 	jnz signal
 resume:	pop psw
 	jmp pdisp
-	endif
 	end

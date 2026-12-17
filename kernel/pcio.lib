@@ -2,8 +2,11 @@
 ; Jump slots are three bytes wide. DS=CS on entry; callers save guest
 ; registers. The 8080 code sees only its standard BIOS interface.
 mpm	equ	1		; Select the native disk and console interfaces.
+editorg equ	0900h
 hdorg	equ	1c00h
-vidorg	equ	2dc0h
+vidorg	equ	3000h
+	org	editorg
+editkey:
 	org	hdorg
 hdmount:
 	org	hdorg+3

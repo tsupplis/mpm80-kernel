@@ -102,7 +102,7 @@ def check(folder):
         names = {bytes(c & 0x7f for c in disk[i+1:i+12])
                  for i in range(4096, 6144, 32) if disk[i] < 16}
         expected = {f'{stem:8}{ext:3}'.upper().encode()
-                    for stem, ext in (name.split('.') for name in files)}
+                    for stem, _, ext in (name.partition('.') for name in files)}
         assert names == expected, (names - expected, expected - names)
         for name, source in files.items():
             run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', image, '0:' + name, name)
@@ -120,11 +120,11 @@ def check(folder):
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed pip submit')
-    for name in ('bascom.com baslib.rel brun.com lib80.com link80.com mac80.com mbasic80.com '
+    for name in ('bascom.com baslib.rel bcload brun.com lib80.com link80.com mac80.com mbasic80.com '
                  'msl80.com mslib80.com msm80.com obasic.com obslib.rel rmac80.com sid80.com').split():
         dev_files[name] = ROOT / 'dev' / name
     verify_disk('dev.img', dev_files)
-    print('PASS development disk with four PRLs, 12 COM tools and two libraries', flush=True)
+    print('PASS development disk with four PRLs, 12 COM tools, two libraries and BCLOAD', flush=True)
 
     def boot(con):
         screen = con.wait('0A>', at_cursor=True)
@@ -158,7 +158,8 @@ def check(folder):
         assert 'AREA3    TXT' in listing and 'VER80    PRL' not in listing, s
         command('user 0', 'User Number = 0', '0A>')
         report = command('ver80', 'Machine (8080)', '0A>')
-        for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0x98FD)'):
+        for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xC1FD)',
+                      'TPA Size (48.2K)'):
             assert field in report, report
         # The DPH and subsequent disk buffers are mutable. Compare only code.
         symbols = (KERNEL / 'v20bios.sym').read_bytes().split()

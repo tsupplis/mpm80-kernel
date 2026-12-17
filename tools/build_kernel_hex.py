@@ -1,8 +1,8 @@
-"""Combine ASM86 absolute code modules in the loader's 80 KiB memory layout."""
+"""Combine ASM86 absolute code modules below the MP/M payload."""
 import sys
 from pathlib import Path
 
-# CS=0051h. The lowest possible guest bank starts at physical address 4000h.
+# CS=0051h. Keep the native modules below the payload at offset 3B00h.
 LIMIT = 0x4000 - 0x510
 
 

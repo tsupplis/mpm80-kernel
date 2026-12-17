@@ -1,2 +1,2 @@
-; Default build. The separate obj/dual assembly enables two banked consoles.
-dual equ 0
+; Select the two-console entry points in the shared PC video driver.
+dual equ 1
