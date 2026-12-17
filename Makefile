@@ -10,6 +10,7 @@ check: all
 	python3 tests/edit.py
 	python3 tests/tools.py
 	python3 tests/dual.py
+	python3 tests/dform.py
 	$(MAKE) -C tests/spin check
 	python3 tests/slice.py
 	python3 tests/clock.py

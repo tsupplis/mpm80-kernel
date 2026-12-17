@@ -22,8 +22,8 @@
 ; Memory selection and device polling. The PC timer slices user code.
 	jmp selmem
 	jmp poll
-	jmp startclk
-	jmp stopclk
+	jmp clkon
+	jmp clkoff
 	jmp exitreg
 	jmp maxcon
 	jmp biosini
@@ -91,11 +91,6 @@ finish:	push psw
 	pop psw
 	ret
 
-startclk: mvi a,nstart
-	jmp native
-stopclk: mvi a,nstop
-	jmp native
-
 ; Idle, an interrupted user or a completed console write enters via
 ; XIDLE with a return address on the 8080 stack. Poll for key changes,
 ; then set XDOS flags on a private stack in the last 20 bytes of XIOS.
@@ -130,10 +125,11 @@ resume:	pop psw
 	jmp pdisp
 
 ; Private code gates. Leave the final 20 bytes for the flag stack.
-	if $ gt sysin
+	if $ gt maintf
 	dw BADGATE
 	endif
-	org sysin
+	org maintf
+	jmp rawbio
 	jmp codein
 	jmp codeout
 	end

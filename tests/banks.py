@@ -5,13 +5,13 @@ from pathlib import Path
 import re
 import shutil
 from statistics import median
-from struct import iter_unpack, pack_into, unpack
+from struct import iter_unpack
 import subprocess
 import sys
 import tempfile
 import time
 
-from mpm import KERNEL, ROOT, attach_roms, guest
+from mpm import KERNEL, ROOT, attach_roms, fixed_image, guest
 
 
 def symbol(name, module='pcbank'):
@@ -119,30 +119,6 @@ def benchmark(con, marker, limit):
             print(f'{clocks} PCE clocks (step {step})', flush=True)
             return
     raise AssertionError(f'No prompt after {clocks} clocks\n{screen}')
-
-
-def fixed_image(path, block):
-    """Make a DBh partition with one file using a bit in the last ALV byte."""
-    sectors = 34 * 16 * 63
-    mbr = bytearray(512)
-    pack_into('<BBBBB3xII', mbr, 446, 0, 0, 2, 0, 0xdb, 1, sectors-1)
-    mbr[510:] = b'\x55\xaa'
-    label = bytearray(512)
-    pack_into('<HHBBxB', label, 33, 0, 34, 16, 63, 4)
-    # 4096 blocks of 4 KiB, one directory block, data after cylinder zero.
-    pack_into('<HBBBHHBBHH', label, 41, 252, 5, 31, 1, 4095, 127, 0x80, 0, 0, 16)
-    pack_into('<HHHH', label, 64, 16, 0, 0, 8191)
-    pack_into('<H', label, 510, -sum(unpack('<256H', label)) & 0xffff)
-    with path.open('wb') as image:
-        image.truncate(sectors * 512)
-        image.write(mbr)
-        image.seek(3 * 512)
-        image.write(label)
-        image.seek(16 * 63 * 512)
-        image.write(b'\0END     TXT\0\0\0\1' + block.to_bytes(2, 'little') + bytes(14))
-        image.write(b'\xe5' * (4096-32))
-        image.seek(16 * 63 * 512 + block * 4096)
-        image.write(f'Block {block}\r\n'.encode().ljust(128, b'\x1a'))
 
 
 def fixed_disks(con):

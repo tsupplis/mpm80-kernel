@@ -12,6 +12,7 @@
 	jmp	resolve
 	jmp	fixed
 	jmp	systemcode
+	jmp	packet
 
 bank	dw	0
 rootseg dw	0
@@ -132,6 +133,28 @@ direct:	clc
 	if 1-fastcopy
 	jmps	invalid
 	endif
+
+; A maintenance packet is a four-byte header and a full 512-byte sector.
+; Keep page zero, the CALL 5 jump and all common storage out of bounds.
+; The caller stays in bank zero for the entire synchronous operation.
+packet:	cmp	bx,100h
+	jb	invalid
+	cmp	bx,dualbas-3-516
+	ja	invalid
+	cmp	ch,1
+	jb	invalid
+	cmp	ch,2
+	ja	invalid
+	mov	ax,rootseg
+	cmp	ax,bank
+	jne	invalid
+	sub	ax,1000h
+	cmp	ch,1
+	je	pktok
+	sub	ax,1000h
+pktok:	mov	es,ax
+	clc
+	ret
 
 ; XIOS SYSTEMINIT has installed the direct BIOS warm-boot jump in
 ; bank zero. The CLI leaves 0000h untouched in zero-based segments.

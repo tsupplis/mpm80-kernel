@@ -105,6 +105,16 @@ hdalv:	ds	1024	; two vectors for up to 4096 blocks each
 	jmp	enter
 	jmp	leave
 	jmp	preempt
+	jmp	maint
+	jmp	startclk
+	jmp	stopclk
+
+maint:	mvi	a,nmaint
+	jmp	native
+startclk: mvi	a,nstart
+	jmp	native
+stopclk: mvi	a,nstop
+	jmp	native
 
 ; SYSTEMINIT supplies the direct warm boot entry in HL.
 init:	mvi	a,0c3h

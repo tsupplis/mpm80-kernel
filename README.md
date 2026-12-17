@@ -1,7 +1,7 @@
 # MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30 (Experimental)
 
 This port boots Digital Research MP/M II directly on an IBM PC or XT.
-The kernel and all 32 MP/M commands build from source. The distribution includes three pairs of disk images.
+The kernel and all 33 MP/M commands build from source. The distribution includes three pairs of disk images.
 
 ## Synopsis
 
@@ -9,7 +9,7 @@ The kernel and all 32 MP/M commands build from source. The distribution includes
 - Each of the two application banks has a 56.2K transient program area (TPA). Both consoles start in user 0 at `0A>`.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
-- Disk A contains all 32 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
+- Disk A contains all 33 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
 
 [Build from source and run regression tests](BUILD.md) · [MP/M II patch notes](patch.md)
 
@@ -34,9 +34,13 @@ Every OS disk uses the same two-console kernel. The build copies `kernel/mpm.sys
 to `CPM.SYS`. The shared PC loader looks for `CPM.SYS` first and then `CCPM.SYS`.
 Run `make test` to boot the 320 KiB pair.
 
-At startup MP/M sets the system drive from the drive number passed by the
-loader. The supplied loader always loads from A:. Switching to B: changes
-only that console's working drive. The temporary-file drive remains A:.
+MP/M sets the system drive and both consoles' initial drive from the boot
+unit passed by the loader. The supplied floppy loader always loads from A:.
+With two floppy drives, a hard disk loader passing `80h` selects C: and
+`81h` selects D:. With one floppy, the first hard disk is B:.
+
+Changing drives at the prompt affects only that console's working drive.
+The system drive stays fixed until reboot. The temporary-file drive remains A:.
 
 The following session was captured on the 320 KiB image under PCE.
 
@@ -172,6 +176,7 @@ returns to `3B>`, while `B:VER80` searches only B:.
 | `ASM80` | Assemble 8080 source into Intel HEX |
 | `CLS` | Clear the screen and home the cursor |
 | `CONSOLE` | Display the console number |
+| [`DFORM B: [720]`](commands/dform/dform.asm) | Format a floppy, install the loader and verify the disk |
 | `DIR` or `DIR B:` | List files in the current user area on the selected drive |
 | `DSKRESET [drives]` | Reset the selected drives, or all drives if omitted |
 | `DUMP filename` | Display a hexadecimal dump of a file |
@@ -250,7 +255,37 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | Hard disk | Up to two, following the floppies | Existing Digital Research type DBh partitions. Read tests cover two simulated drives in PCE. |
 
 - For host access with cpmtools, use the supplied `diskdefs`. For 320 KiB images, run `tools/pack_floppy_order.py` with `untwist` before editing and `twist` afterwards.
-- All three floppy pairs have booted under PCE and passed `DIR B:`. The automated write tests use 320 KiB images.
+- All three floppy pairs have booted under PCE and passed `DIR B:`. DFORM has been tested with all three capacities. HDMAINT is pending.
+
+### Format a floppy
+
+**DFORM erases the entire target disk.** Use a spare floppy in B: and
+choose the matching capacity. The default is 320 KiB.
+
+| Capacity | Command |
+| --- | --- |
+| 320 KiB | `DFORM B:` |
+| 720 KiB | `DFORM B: [720]` |
+| 1440 KiB | `DFORM B: [1440]` |
+
+Press Y to confirm. DFORM takes exclusive access, formats both sides,
+writes the boot sector and loader, then compares every sector with the
+expected contents. The boot drive and busy drives are protected.
+Ctrl-C interrupts the operation and may leave an incomplete disk.
+Run DFORM again before using that disk.
+
+Verification is the default (`[V]`). To skip the read-back pass, use
+`[Q]`, for example `DFORM B: [720Q]`. This still formats every track.
+
+To boot the new disk, copy the kernel from user 0 after a successful
+format. These commands assume the OS disk is in A:.
+
+```text
+0A>PIP B:CPM.SYS=A:CPM.SYS
+0A>DIR B:
+```
+
+Boot the new disk as A:. Copy any commands you need separately.
 
 ## IBM PC and V20 adaptation
 

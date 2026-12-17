@@ -29,6 +29,8 @@ bkdma:				; CH bank, BX directory, DI DMA -> DX segment or CF
 bkfixed:			; Keep both fixed-disk allocation vectors live until reboot
 	org	bnkorg+21
 bkcode:				; AX = system instruction segment
+	org	bnkorg+24
+bkpkt:				; CH = user bank, BX = private packet -> ES:BX or CF
 	org	clkorg
 clkrtc:				; seed XDOS time before installing IRQ0
 	org	clkorg+3
@@ -45,10 +47,16 @@ dskclr:				; invalidate the read cache
 dskio:				; AL = nsel through nwrit
 	org	dskorg+9
 dskdma:				; AL = nget or nsend
+	org	dskorg+12
+dskboot:			; after dskini: DL BIOS unit -> AL logical drive (A=0), FFh if unsupported
+	org	dskorg+15
+dskmaint:			; CH = bank, DH = maintenance operation, DL = drive, BX = packet
 	org	hdorg
 hdmount:
 	org	hdorg+3
 hdchs:
+	org	hdorg+6
+hdraw:				; AL operation, AH boot unit, ES:BX buffer, CX/DX ROM geometry
 	org	vidorg
 vidinit:
 	org	vidorg+3

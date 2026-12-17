@@ -9,10 +9,28 @@ trkbuf	equ	(trkseg-0051h)*16
 	jmp	invalidate
 	jmp	dispatch
 	jmp	trydma
+	jmp	bootnum
+	jmp	maint
 
 setup:	call	drivecount
 	mov	nfloppy,al
 	jmp	initdpt
+
+; Invert SELDSK's numbering without selecting or mounting a drive.
+bootnum:
+	mov	bootdev,dl
+	mov	al,dl
+	cmp	al,nfloppy
+	jb	bootret
+	sub	al,80h
+	cmp	al,2
+	jae	badunit
+	add	al,nfloppy
+bootret:
+	ret
+badunit:
+	mov	al,0ffh
+	ret
 
 invalidate:
 	mov	rddrive,0ffh	; allow a media swap at the keyboard prompt
@@ -385,6 +403,7 @@ drivecount:
 	ret
 fdnone:	xor	al,al
 	ret
+bootdev db	0ffh		; BIOS unit saved once during cold start
 nfloppy db	0
 drv	db	0		; ROM drive selected by the last successful SELDSK
 track	dw	0
@@ -411,4 +430,163 @@ FD160	equ	offset $
 FD320	equ	FD160+15
 FDTABLES equ	FD320+15
 	include pcdisks.lib
+
+; BDOS 51 holds MXDisk and has verified ownership of the logical drive.
+; ES:BX points to CL, CH, DH, reserved, then 512 bytes. Never accept
+; a second drive number from this packet. Preserve the active BDOS disk.
+maint:	call	bkpkt
+	jc	badreq
+	mov	al,dh
+	mov	cx,es:[bx]
+	mov	dh,es:2[bx]
+	add	bx,4
+	cmp	dl,nfloppy
+	jb	floppy
+	sub	dl,nfloppy
+	cmp	dl,2
+	jae	badreq
+	or	dl,80h
+	cmp	al,71h
+	jb	badreq
+	cmp	al,74h
+	ja	badreq
+	mov	ah,bootdev
+	jmp	hdraw
+badreq:	mov	al,0ffh
+	ret
+
+; Profile 4/5/6 = 320/720/1440 KiB. Only A and B have format support.
+; BIOS operation 2 reads one sector, 3 writes one system-track sector,
+; 5 formats a head using IDs generated here. Never modify the boot unit.
+floppy:	cmp	dl,1
+	ja	badreq
+	cmp	dh,1
+	ja	badreq
+	mov	di,bx
+	mov	ah,al
+	and	ah,0fh
+	and	al,0f0h
+	mov	bx,2808h
+	mov	fmtdpt+5,2ah
+	mov	fmtdpt+7,50h
+	cmp	al,40h
+	je	limits
+	mov	bx,5009h
+	mov	fmtdpt+5,1bh
+	cmp	al,50h
+	je	limits
+	cmp	al,60h
+	jne	badreq
+	mov	bl,18
+	mov	fmtdpt+7,6ch
+limits:	cmp	ch,bh
+	jae	badreq
+	cmp	cl,1
+	jb	badreq
+	cmp	cl,bl
+	ja	badreq
+	mov	fmtdpt+4,bl
+	mov	al,1
+	cmp	ah,2
+	je	fdrom
+	cmp	dl,bootdev
+	je	badreq
+	cmp	ah,5
+	je	fmtids
+	cmp	ah,3
+	jne	badreq
+	cmp	cl,8
+	ja	badreq
+	or	ch,ch
+	jnz	badreq
+	or	dh,dh
+	jnz	badreq
+	push	es
+	push	ds
+	push	es
+	pop	ds
+	push	cs
+	pop	es
+	mov	si,di
+	mov	di,offset buffer
+	push	cx
+	mov	cx,256
+	rep	movsw
+	pop	cx
+	pop	ds
+	pop	es
+	jmps	fdrom
+fmtids:	push	cx
+	push	es
+	push	cs
+	pop	es
+	mov	di,offset buffer
+	mov	al,ch
+	mov	ah,dh
+	mov	bx,0201h
+	xor	cx,cx
+	mov	cl,fmtdpt+4
+fmtid:	stosw
+	xchg	ax,bx
+	stosw
+	inc	al
+	xchg	ax,bx
+	loop	fmtid
+	pop	es
+	pop	cx
+	mov	al,fmtdpt+4
+	mov	ah,5
+
+; The track cache shares the ROM buffer. Restore the running diskette
+; parameters on both exits, including a failed reset after an I/O error.
+fdrom:	call	invalidate
+	mov	si,ax
+	push	es
+	xor	ax,ax
+	mov	es,ax
+	pushf
+	cli
+	push	es:word ptr .7ah
+	push	es:word ptr .78h
+	mov	es:word ptr .78h,offset fmtdpt
+	mov	es:word ptr .7ah,cs
+	sti
+	push	cs
+	pop	es
+	mov	bx,offset buffer
+	mov	ax,si
+	push	si
+	push	di
+	push	dx
+	push	ds
+	int	13h
+	pop	ds
+	pop	dx
+	pop	di
+	pop	si
+	jnc	fmtok
+	push	ax
+	xor	ah,ah
+	int	13h
+	pop	ax
+	mov	al,ah
+	jmps	fmtend
+fmtok:	xor	al,al
+fmtend:	xor	bx,bx
+	mov	es,bx
+	cli
+	pop	es:word ptr .78h
+	pop	es:word ptr .7ah
+	popf
+	pop	es
+	or	al,al
+	jnz	fmtret
+	cmp	si,0201h
+	jne	fmtret
+	mov	si,offset buffer
+	mov	cx,256
+	cld
+	rep	movsw
+fmtret:	ret
+fmtdpt	db	0cfh,2,25h,2,8,2ah,0ffh,50h,0e5h,19h,4
 	end

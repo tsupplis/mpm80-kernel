@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import os
 import shutil
+from struct import pack_into, unpack
 import subprocess
 import sys
 import tempfile
@@ -54,7 +55,7 @@ class Console:
     def command(self, line):
         for char in line:
             keyname = {'/': 'Slash', ' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift',
-                       '=': 'Equal', '$': '+Shift 4 -Shift', '*': '+Shift 8 -Shift'}.get(char, char)
+                       '[': 'LeftBracket', ']': 'RightBracket', '=': 'Equal', '$': '+Shift 4 -Shift', '*': '+Shift 8 -Shift'}.get(char, char)
             self.send(f'key {keyname}\nc 10000')
         self.send('key Return')
 
@@ -87,6 +88,58 @@ def guest(folder):
                     proc.wait()
 
 
+def fixed_image(path, block):
+    """Make a DBh partition with one file using a bit in the last ALV byte."""
+    sectors = 34 * 16 * 63
+    mbr = bytearray(512)
+    pack_into('<BBBBB3xII', mbr, 446, 0, 0, 2, 0, 0xdb, 1, sectors-1)
+    mbr[510:] = b'\x55\xaa'
+    label = bytearray(512)
+    pack_into('<HHBBxB', label, 33, 0, 34, 16, 63, 4)
+    # 4096 blocks of 4 KiB, one directory block, data after cylinder zero.
+    pack_into('<HBBBHHBBHH', label, 41, 252, 5, 31, 1, 4095, 127, 0x80, 0, 0, 16)
+    pack_into('<HHHH', label, 64, 16, 0, 0, 8191)
+    pack_into('<H', label, 510, -sum(unpack('<256H', label)) & 0xffff)
+    with path.open('wb') as image:
+        image.truncate(sectors * 512)
+        image.write(mbr)
+        image.seek(3 * 512)
+        image.write(label)
+        image.seek(16 * 63 * 512)
+        image.write(b'\0END     TXT\0\0\0\1' + block.to_bytes(2, 'little') + bytes(14))
+        image.write(b'\xe5' * (4096-32))
+        image.seek(16 * 63 * 512 + block * 4096)
+        image.write(f'Block {block}\r\n'.encode().ljust(128, b'\x1a'))
+
+
+def enter_kernel(con, unit):
+    """Simulate the loader's boot unit at the verified kernel entry."""
+    con.send('bs 51:2500 1 1\ngb\ns cpu')
+    con.frame(time.monotonic() + 10, clocks=0)
+    status = (con.folder / 'pce.log').read_bytes().split(b'-s cpu')[-1]
+    assert b'CS=0051  IP=2500' in status and b'DX=0000' in status, status[-500:]
+    con.send(f'r dx {unit:x}\nbc')
+
+
+def check_boot_unit(folder, unit, drive, block=None):
+    prompt = f'0{drive}>'
+    with guest(folder) as con:
+        enter_kernel(con, unit)
+        con.wait(prompt, at_cursor=True)
+        limit = time.monotonic() + 3
+        assert con.read('3000:f77b', 1, limit) == bytes([ord(drive) - ord('A') + 1])
+        assert con.read('3000:f7c4', 1, limit) == b'\x01'  # temp drive A:
+        con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
+        con.wait('Console 1')
+        con.wait(prompt, at_cursor=True)
+        if block is not None:
+            # Load TYPE from A: and read the unqualified file on the selected disk.
+            con.command('a:type end.txt')
+            con.wait(f'Block {block}')
+            con.wait(prompt, at_cursor=True)
+        print(f'PASS simulated kernel entry DL={unit:02X}h, both TMPs at {prompt}, temp on A:', flush=True)
+
+
 def check(folder):
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, timeout=15)
@@ -112,12 +165,12 @@ def check(folder):
     def commands(names):
         return {n + '.prl': ROOT / 'commands' / n / (n + '.prl') for n in names.split()}
 
-    os_files = commands('abort asm80 cls console dir dskreset dump ed edix era eraq help80 hexcom more mpmstat '
+    os_files = commands('abort asm80 cls console dform dir dskreset dump ed edix era eraq help80 hexcom more mpmstat '
                         'pip printer prlcom rdt ren sched sdir set show spool stat stopsplr '
                         'submit tod type user ver80')
     os_files['cpm.sys'] = KERNEL / 'mpm.sys'
     verify_disk('logical.img', os_files)
-    print('PASS native MP/M as CPM.SYS and 32 PRL commands', flush=True)
+    print('PASS native MP/M as CPM.SYS and 33 PRL commands', flush=True)
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed hexcom pip submit')
@@ -168,7 +221,7 @@ def check(folder):
                 assert reply.split()[0] == topic.upper() and '\n' in reply, screen
             else:
                 assert reply.startswith('Unknown topic.'), screen
-        print('PASS HELP80 index, all 32 command topics and invalid requests', flush=True)
+        print('PASS HELP80 index, all 33 command topics and invalid requests', flush=True)
         s = command('dir', 'Directory for User  0:', '0A>')
         listing = s.split('Directory for User  0:')[-1]
         assert 'TYPE     PRL' in listing and 'System Files Exist' in listing, s
@@ -233,22 +286,21 @@ def check(folder):
     assert (folder / 'tools.img').read_bytes() == tools.read_bytes()
     print('PASS resident CBIOS code, read-only error recovery and unchanged disks')
 
-    # The shared loader always loads from A:. Simulate a different unit
-    # only at kernel entry, leaving both disk images and boot stages intact.
-    with guest(folder) as con:
-        con.send('bs 51:2500 1 1\ngb\ns cpu')
-        con.frame(time.monotonic() + 10, clocks=0)
-        status = (folder / 'pce.log').read_bytes().split(b'-s cpu')[-1]
-        assert b'CS=0051  IP=2500' in status and b'DX=0000' in status, status[-500:]
-        con.send('r dx 1\nbc')
-        con.wait('0B>', at_cursor=True)
-        limit = time.monotonic() + 3
-        assert con.read('3000:f77b', 1, limit) == b'\x02'  # system drive B:
-        assert con.read('3000:f7c4', 1, limit) == b'\x01'  # temp drive A:
-        con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
-        con.wait('Console 1')
-        con.wait('0B>', at_cursor=True)
-        print('PASS simulated kernel entry with DL=1 selects B: for both TMPs and keeps temp on A:')
+    # Exercise other loader units at kernel entry. The shared floppy loader
+    # still supplies A: and neither boot stage is replaced in these tests.
+    check_boot_unit(folder, 1, 'B')
+    for i in range(2):
+        fixed_image(folder / f'hd{i}.img', 4094+i)
+    fixed = (ROOT / 'media/mpm80.cfg').read_text() + (
+        '\ndisk { drive=0 type="auto" file="boot.img" }\n'
+        'disk { drive=128 type="image" file="hd0.img" }\n'
+        'disk { drive=129 type="image" file="hd1.img" }\n')
+    (folder / 'test.cfg').write_text(fixed)
+    check_boot_unit(folder, 0x80, 'C', 4094)
+    check_boot_unit(folder, 0x81, 'D', 4095)
+    check_boot_unit(folder, 0x82, 'A')  # unsupported unit retains GENSYS setting
+    (folder / 'test.cfg').write_text(fixed.replace('floppy_disk_drives = 2', 'floppy_disk_drives = 1'))
+    check_boot_unit(folder, 0x80, 'B', 4094)
 
     # Use a second boot so the existing no-write check stays independent.
     # Distinct whole records span logical tracks and end partway into a sector.

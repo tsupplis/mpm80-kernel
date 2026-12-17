@@ -169,7 +169,11 @@ selectdisk:
 	MVI A,0FFH! STA CURDSK ; IN CASE SELECT FAILS
 	LDA SELDSK! mov c,a ;current disk# to c
 	;lsb of e = 0 if not yet logged - in
+IF MPM
+	call guard$select
+ELSE
 	call seldskf ;HL filled by call
+ENDIF
 	;HL = 0000 if error, otherwise disk headers
 	mov a,h! ora l! rz ;return with 0000 in HL and z flag
 		;disk header block address in hl
@@ -2520,6 +2524,7 @@ chk$olist1:
 	ret
 ;
 remove$files:	;BC = pdaddr
+	call release$drives
 	lhld cur$pos! push h
 	lhld prv$pos! push h
 	mov d,b! mov e,c! lxi h,open$root! shld cur$pos
@@ -3394,6 +3399,7 @@ IF MPM
 	call diskreset
 reset$37:
 	lhld info
+reset$mask:
 ELSE
 	XCHG
 ENDIF
@@ -3904,18 +3910,69 @@ IF MPM
 ENDIF
 ;
 IF MPM
-	ds	192
-last:
-	org	(((last-base)+255) AND 0ff00h) - 192
+; Maintenance lives in the tail of banked BDOS, ahead of the list roots.
+; BNKBDOSINIT clears the page-local table of 16 process pointers.
+; A = drive 0..15. Return HL = high byte of owner slot, Z if free. Preserve BC, DE.
+owner$slot:
+	lxi h,owners! add a! add l! mov l,a
+	mov a,m! inx h! ora m! ret
 
-	;	BNKBDOS patch area
+; Private BDOS 51, E = drive (A=0), D = 0 reserve / 1 release / BIOS op.
+; MXDisk serializes the open-list check with publication. Even the
+; owner must use maintenance services instead of normal file I/O.
+func51:
+	mov a,e! cpi 16! jnc lret$eq$ff
+	call owner$slot! mov a,d! jnz occupied
+	ora a! jnz lret$eq$ff
+	push b! push h! lxi h,curdsk! mov a,m! mov m,e! push psw
+	mvi b,1! call search$olist	; open file or BDOS 38 claim
+	pop d! pop h! pop b! mov a,d! sta curdsk! jz lret$eq$ff
+	xchg! lhld pdaddr! xchg! mov m,d! dcx h! mov m,e
+	; Forget the old login and cached selection before any raw I/O.
+	lxi h,1! call hlrotl! jmp reset$mask
+occupied:
+	push h! lhld pdaddr! mov b,h! mov c,l! pop h
+	call owns$drive! jnz lret$eq$ff
+	dcr d! jz clear$owner
+	; Only the owner reaches XIOS. Retain MXDisk across the transfer.
+	call dmabank! mov b,a
+	lhld info! xchg! lhld dmaad
+	call maintf! jmp sta$ret
 
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0
+; Called by REMOVE$FILES on termination, including ABORT. BC = owner.
+release$drives:
+	lxi h,owners+31! mvi e,16
+release$next:
+	call release$one! dcx h! dcr e! jnz release$next! ret
+owns$drive:
+	mov a,m! dcx h! cmp b! rnz! mov a,m! cmp c! ret
+release$one:
+	call owns$drive! rnz
+clear$owner:
+	xra a! mov m,a! inx h! mov m,a! dcx h! ret
+
+; A reservation forces reselect, so cached reads need no extra check.
+guard$select:
+	mov a,c! ani 0fh	; check the logical drive nibble, BIOS validates C
+	call owner$slot! jz seldskf
+	lxi h,0! ret
+
+; BDOS 38 can request several drives. Check the entire mask before
+; registering any of them. DE must reach the original handler intact.
+access$drives:
+	lxi h,owners
+access$next:
+	mov a,b! ora c! jz func38
+	mov a,b! rar! mov b,a! mov a,c! rar! mov c,a
+	mov a,m! inx h! jnc access$skip
+	ora m! jnz lret$eq$ff
+access$skip:
+	inx h! jmp access$next
+
+	if ($-base) gt 22f8h
+	dw OVERFLOW
+	endif
+	org 22f8h
 
 free$root:	dw	$-$			;
 open$root:	dw	0			;

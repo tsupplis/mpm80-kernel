@@ -16,7 +16,7 @@ import time
 import banks
 
 
-SOURCE_SHA = '1ad68043e6ec129f94e23885e21219050338c9ea70f46d1cd99bbe5248c67d36'
+SOURCE_SHA = '703473ef2f067f9de121697bf3c58024c634448f04d065bf11159f4cee218d93'
 
 # Half-open ranges covering the words observed on console 0. Keep 20 table
 # entries so the timed guest pays the same loop overhead. This excludes live
@@ -168,7 +168,7 @@ def vectors(con):
     second_console(con)
     mount(con, 3564)
     assert read('3000:fb61', 15) != read('2000:fb61', 15)
-    publish('show c:', 0xbf21, 0xc253, 0xfb61, 0xfb80)
+    publish('show c:', 0xbf31, 0xc263, 0xfb61, 0xfb80)
     screen = con.wait('0A>show c:', prompt=True)
     assert '16,376k' in screen, screen
     assert sum(b-a for a, b in banks.refresh_table(con)) == 4090
@@ -177,7 +177,7 @@ def vectors(con):
     assert read('2000:fb7f', 1024)[511::512] != b'\x02\x01'
     print('PASS TYPE C/D at 3564 bytes, SHOW C requested a DPB via BDOS 31 at 4090 bytes', flush=True)
 
-    publish('alv', 0xbeeb, 0xc257, 0xfb7f, 0xff80)
+    publish('alv', 0xbefb, 0xc267, 0xfb7f, 0xff80)
     con.wait('Held')
     expected = pack('<HH', 0xfb7f, 0xfd7f)
     assert read('2000:200', 8) == expected + bytes.fromhex('80 02 80 01')

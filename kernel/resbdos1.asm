@@ -611,7 +611,8 @@ dfctbl:
 	db 0			; 48=flush buffers
 	db 0			; 49=CCP chain query (CP/M)
 	db 0			; 50=direct BIOS call (CP/M)
-ndf equ ($-dfctbl)+12
+	db 0			; 51=private drive maintenance reservation
+ndf equ ($-dfctbl)+12-1		; last function number
 
 xdfctbl:
 	db fcbin+CDMAIN		; 100=set directory label

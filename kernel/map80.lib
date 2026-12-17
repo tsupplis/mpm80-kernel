@@ -17,7 +17,11 @@ slicept equ xiostb+48h
 ; XIOS private entries just below its temporary flag stack.
 sysin   equ xiostb+0e6h
 usrret  equ sysin+3
+maintf  equ sysin-3  ; B = caller bank, DE = operation/drive, HL = packet
 ; CBIOS code selection and interrupt return entries.
 codein  equ editln+3
 codeout equ codein+3
 usrslic equ codeout+3
+rawbio  equ usrslic+3
+clkon   equ rawbio+3
+clkoff  equ clkon+3

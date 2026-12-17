@@ -49,7 +49,7 @@ strings and live state remain accessible to the caller's DS.
 | C400–DC96 | XDOS code in bank zero, including the 80-byte patch reserve |
 | DC97–E296 | RESBDOS procedures executed in bank zero after SYSIN |
 | E297–EBD4 | SYSDAT pointer, DATAPG, CLI, INIT overlay, queues, tables, dispatcher stack and MXProc |
-| EBD5–EBE5 | ENDP, reached when an application returns |
+| EBD5–EBE5 | ENDP termination entry and padding before XBDOS |
 | EBE6–EBE9 | XBDOS entry, reached through CALL 5 |
 | EBEA–EBFF | XBDOS pointer, alignment fill and the XDOS and PDISP slots at EBFAh |
 | EC00–F1FF | RESBDOS header, entry stack, COM BIOS table at ED00h, disk handling, console data and patch space |
@@ -61,6 +61,12 @@ alignment. GENSYS uses the linked REMFL operand at C40Ah to find
 RESBDOS+9. It copies that jump to XDOS+9 and the two bank selectors
 to XIOS. MP/M copies the SYSDAT pointer from C40Ch to E297h at startup.
 The SYSDAT page remains at F700h.
+
+Each CLI startup stack has 20 bytes. On a normal PRL return, ENDP jumps
+to XBDOS with function 143. The nested buffer flush uses 18 bytes at
+peak. Saving registers and calling XBDOS here used 28 bytes, corrupting
+the adjacent caller's return address. `tests/dual.py` resumes the owner
+of B: immediately after DFORM exits on the other console.
 
 Preserve the two startup stacks overlaid on INIT. The dispatcher stack
 ends at EAEAh, while XBDOSADR occupies EBEAh. Both addresses used to be
@@ -241,3 +247,7 @@ the 180 bytes of floppy vectors yielded about 2% in total. Including
 | E200h full copy | `8410d6e9db4559ae2ad480c625c456975f13614b7059fce59ac90691e4a7af1e` |
 | E200h production, 4,090 B | `4a84790e14bf990ad26ee56bd41ff19fd3b2a3eb2f488455194de239e749e499` |
 | E200h user 0 and system drive startup, 4,090 B | `1ad68043e6ec129f94e23885e21219050338c9ea70f46d1cd99bbe5248c67d36` |
+| E200h hard disk boot unit mapping, 4,090 B | `b9d9d6645fdae0d1d9c90348ff7ba25773b524864612a19c23ae18ad960f11d5` |
+| E200h drive reservations, 4,090 B | `4f8a2c8f0b407aa795df12c841ccfbe54c5f7f839492d3683740b8571e8538f9` |
+| E200h protected disk maintenance, 4,090 B | `6935dff4843bd139b716ba5c8103e19c7a9b04880fac6bba36596eb2a75e65b0` |
+| E200h PRL exit stack fix, 4,090 B | `703473ef2f067f9de121697bf3c58024c634448f04d065bf11159f4cee218d93` |

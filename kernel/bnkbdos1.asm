@@ -75,6 +75,8 @@ XDMAAD:	DW	$-$
 SYSDAT:	DW	$-$
 BUFFA:	DW	$-$
 
+; The owner table reuses the first 32 bytes of this cold-start routine.
+owners:
 bnkbdosinit:
 	pop h! push h! inx h! inx h! inx h
 	lxi d,extjmptbl! mvi c,24! xchg
@@ -94,7 +96,12 @@ ILIST:
 	MOV D,H! MOV E,L! DAD B! XCHG
 	MOV M,E! INX H! MOV M,D! XCHG
 	POP D! DCX D! MOV A,D! ORA E! JNZ ILIST
-	MOV M,A! DCX H! MOV M,A! RET
+	MOV M,A! DCX H! MOV M,A
+	; A is zero after linking the final free item.
+	lxi h,owners! mvi b,32
+clear$owners:
+	mov m,a! inx h! dcr b! jnz clear$owners
+	ret
 
 extjmptbl:
 
@@ -207,10 +214,10 @@ diskf:
 	dw	func24,func25,func26,func27
 	dw	func28,func29,func30,func31
 	dw	func32,func33,func34,func35
-	dw	func36,func37,func38,func39
+	dw	func36,func37,access$drives,func39
 	DW	FUNC40,FUNC41,FUNC42,FUNC43
 	DW	FUNC44,FUNC45,FUNC46,FUNC47
-	DW	FUNC48,FUNC49,FUNC50
+	DW	FUNC48,FUNC49,FUNC50,FUNC51
 nfuncs	equ	($-diskf)/2
 XDISKF:
 	DW	FUNC100,FUNC101,FUNC102,FUNC103

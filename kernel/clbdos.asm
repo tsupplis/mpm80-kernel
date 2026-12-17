@@ -205,18 +205,12 @@ terminate	equ	143
 	dseg
 	public	endp
 endp:
-	push	psw
-	push	b
-	push	d
-	push	h
+; The CLI supplied a 20-byte stack. Terminate never resumes the caller.
+; Tail entry leaves room for the nested BDOS flush on that same stack.
 	mvi	c,terminate	;143
 	lxi	d,0
-	call	xbdos
-	pop	h
-	pop	d
-	pop	b
-	pop	psw
-	ret
+	jmp	xbdos
+	ds	9		; keep the adjacent XBDOS gate in place
 
 	cseg
 	public	exitr

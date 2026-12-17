@@ -79,7 +79,7 @@ menu:   db      'MP/M-80 II   Command help',cr,lf,cr,lf
         db      '  Files       DIR   SDIR   TYPE   MORE   DUMP',cr,lf
         db      '              PIP   REN    ERA    ERAQ   SET',cr,lf
         db      '  Editing     ED    EDIX',cr,lf
-        db      '  Disks       SHOW  STAT   DSKRESET',cr,lf
+        db      '  Disks       SHOW  STAT   DSKRESET  DFORM',cr,lf
         db      '  Console     USER  CONSOLE  CLS   HELP80   VER80',cr,lf
         db      '  Processes   MPMSTAT   ABORT   TOD   SCHED   SUBMIT',cr,lf
         db      '  Tools       ASM80   HEXCOM   PRLCOM   RDT',cr,lf
@@ -98,6 +98,9 @@ topics: db      'ABORT name [console]',cr,lf
         db      'CONSOLE',cr,lf
         db      'Display the console number. USER shows the user area.',cr,lf
         db      'Ctrl+Alt+1 selects console 0. Ctrl+Alt+2 selects console 1.',cr,lf,'$'
+        db      'DFORM drive: [320|720|1440] [V|Q]',cr,lf
+        db      'Erase a floppy and install the loader. Default 320K, verified.',cr,lf
+        db      '  DFORM B: [720]   Format B: at 720K. Q skips verification.',cr,lf,'$'
         db      'DIR [filespec]',cr,lf
         db      'List files in the current user area. Use SDIR for details.',cr,lf
         db      '  DIR B:         List drive B.',cr,lf

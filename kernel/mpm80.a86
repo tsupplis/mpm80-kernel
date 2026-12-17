@@ -10,7 +10,7 @@ entry:	cli
 	mov	ax,cs
 	mov	ss,ax
 	mov	sp,bootorg
-	push	dx		; loader supplies the zero-based BIOS unit in DL
+	push	dx		; loader supplies the BIOS boot unit in DL
 	mov	ds,ax
 	sti
 	cld
@@ -53,14 +53,14 @@ memory:	sub	ax,64
 	xor	ax,ax
 	mov	cx,sysbas/2
 	rep	stosw
-; SYSDAT is the last installed page below the CBIOS. Only floppy
-; numbers map directly to MP/M drives. Leave the temp drive alone.
+; SYSDAT uses one-based drives. Retain the GENSYS default for an
+; unknown boot unit and leave the temporary-file drive alone.
 	pop	dx
-	cmp	dl,4
-	jae	keepdrv
-	inc	dl
+	call	dskboot
+	inc	al
+	jz	keepdrv
 	mov	di,biobase-100h+sysdrv
-	mov	es:[di],dl
+	mov	es:[di],al
 keepdrv:
 	call	clkrtc
 	call	bkget
@@ -122,12 +122,23 @@ trap:	sti
 	je	editor
 	cmp	al,nsend
 	jbe	record
-	cmp	al,nputy
-	je	putyield
 	cmp	al,nsys
 	je	syscode
 	cmp	al,napp
 	je	appcode
+	cmp	al,nputy
+	je	putyield
+	cmp	al,nmaint
+	jne	reject
+	; Only banked BDOS runs with both code and data in bank zero.
+	mov	bp,sp
+	call	bkcode
+	cmp	ax,18[bp]
+	jne	reject
+	cmp	ax,14[bp]
+	jne	reject
+	call	dskmaint
+	jmps	done
 reject:	mov	al,1
 done:	pop	di
 	pop	si

@@ -7,7 +7,7 @@ PL/M-80 on F1 (or PLM80DIR), ASM80 on F2 and LINK, LOCATE, OBJHEX and
 PLM80.LIB on F3. The local MAC, RMAC and LINK executables in dev/ run
 under tnylpo during the build. The development disk includes the local
 `.com` tools, `.rel` libraries and `bcload` header in `dev/`, plus the
-ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 32 PRLs.
+ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 33 PRLs.
 
 | Target | Result |
 | --- | --- |
@@ -47,10 +47,76 @@ GENMOD compares two builds one page apart to produce the map.
 | STAT, SUBMIT | Keep MP/M disk reporting and command queue handling separate. |
 | DUMP, VER80 | Compare output and fixes individually. The entry points and system information differ. |
 
-DFORM and HDMAINT need direct BIOS disk services and exclusive drive
-access across both consoles. They are deferred. HEXCOM covers LOAD's
+DFORM is an MP/M PRL using the private BDOS 51 calls below. Its local
+`commands/dform/boot.dat` contains the first 4,096 bytes of the 320 KiB
+OS image. The build inserts this data into the reserved end of the
+module before its relocation bitmap. Only the two geometry bytes vary
+by target format. If the boot stages change, refresh this snapshot.
+`tests/dform.py` compares the formatted images against the boot tracks
+built from the current kernel sources. The command build needs no kernel
+outputs or mounted source disk.
+
+HDMAINT still needs an MP/M port. HEXCOM covers LOAD's
 HEX conversion and RDT provides debugging. CP/M boot, system generation
 and batch extensions are outside the MP/M distribution.
+
+### Private MP/M drive reservation
+
+BDOS 51 reserves a logical drive for maintenance. Pass the drive in E
+(0–15 for A–P) and the operation in D (0 reserve, 1 release). A returns
+00h on success or FFh on failure. The call does not probe the medium.
+
+BDOS serializes the request with file operations through MXDisk. A
+reservation fails if the drive has an open file, a BDOS 38 claim or
+an existing reservation. On success BDOS clears the drive's login and
+cached selection. Ordinary file access, including the owner's, then
+fails with a select error. Other drives remain available. A BDOS 38
+request that includes a reserved drive fails for the entire mask.
+
+Only the owning process can release the drive. The normal file cleanup
+path also releases its reservations on exit or ABORT. BDOS 39 frees
+ordinary claims separately. The handlers fit in the 184-byte banked
+BDOS patch area. At the end of cold start, BNKBDOSINIT clears its
+first 32 bytes for the 16 owner pointers in bank zero. The resident
+dispatch table uses one byte of existing alignment space.
+
+### Private maintenance operations
+
+The owner sets the DMA address with BDOS 26, then calls BDOS 51 with
+the reserved logical drive in E and one operation below in D. The 516-byte
+packet must fit entirely in the caller's TPA (start 0100h–DFF9h).
+Bytes 0–2 are the ROM CL, CH and DH values. CL holds the one-based
+sector and the top two cylinder bits, CH the low cylinder byte and DH
+the head. Set byte 3 to zero. Bytes 4–515 hold one sector. Restore the
+usual DMA address before returning to file I/O.
+
+| D (hex) | Operation |
+| --- | --- |
+| 42, 52, 62 | Read one sector on 320, 720 or 1440 KiB media respectively |
+| 43, 53, 63 | Write one system sector, cylinder 0, head 0, sector 1–8 |
+| 45, 55, 65 | Format one head with E5h fill, passing sector 1 |
+| 71 | Get fixed-disk maximum CL, CH, DH in bytes 4–6 |
+| 72, 73 | Read or write one fixed-disk sector by ROM CHS |
+| 74 | Validate the fixed-disk partition and label without mounting |
+
+A = 00h means success. FFh indicates a rejected request. Fixed-disk
+errors and blocked fixed-disk writes return 01h. Floppy I/O errors
+return the ROM status. Floppy writes and formats exclude the boot unit.
+Fixed-disk writes require a floppy boot and can change the partition
+table. Check the target and geometry before issuing a write.
+
+BDOS holds MXDisk through the synchronous XIOS and CBIOS call. The
+dispatcher accepts service 26 only with bank-zero code and data.
+PCBANK resolves the caller's packet without selecting a new bank.
+PCDISK derives the ROM unit from E alone and restores the diskette
+parameter vector after floppy I/O. PCHDISK handles fixed media.
+This is a private OS contract for cooperating programs. MP/M has no
+hardware isolation between applications and the kernel.
+
+`tests/dual.py` assembles `tests/drive.asm` with the local MAC80 and
+runs it on disposable media. It checks contention, release on exit
+and ABORT, packet bounds, boot protection and the exact disk contents
+after sector writes and formatting on all three floppy profiles.
 
 ## Two-console system
 
@@ -65,13 +131,17 @@ and Ctrl+Alt+2 exchange the pages and restore the selected cursor.
 
 ### Native modules
 
-The shared loader enters at 0051:2500h with DL=0 (A:). At cold start
-`mpm80.a86` converts a floppy unit in DL (0–3) to the one-based system
-drive at SYSDAT+123. Other values preserve the GENSYS setting. RESBDOS
-uses the system drive for directory initialization and both TMPs start
-there in user 0. SYSDAT+196 still holds the GENSYS temporary-file drive.
-The B: test supplies DL=1 at kernel entry in PCE. The shared boot stages
-still read A:.
+The shared floppy loader enters at 0051:2500h with DL=0 (A:). After
+`dskini`, `mpm80.a86` passes the saved DL to `dskboot` in `pcdisk.a86`.
+It maps installed floppies directly and puts units 80h and 81h after the
+floppies, using the same count as SELDSK. Startup stores the one-based
+system drive at SYSDAT+123. Unsupported units retain the GENSYS setting.
+RESBDOS uses the system drive for directory initialization and both TMPs
+start there in user 0. SYSDAT+196 retains the GENSYS temporary-file drive.
+
+`tests/mpm.py` supplies alternate DL values at kernel entry in PCE. It
+checks both prompts and reads distinct files from the selected hard disks.
+This tests the kernel handoff independently of any hard disk bootstrap.
 
 Each module is assembled separately.
 `kernel/pcio.lib` declares their origins and three-byte jump slots in
@@ -82,8 +152,8 @@ the same native code segment. The build rejects overlapping H86 ranges.
 | 0900h | lineedit.a86 | Per-console editing and recall | pcvideo |
 | 0E00h | pcbank.a86 | Active bank, common copies, DMA translation | — |
 | 1000h | pcclock.a86 | RTC, IRQ0 frame and tick accounting | pcbank |
-| 1400h | pcdisk.a86 | Drive selection, read cache and record transfers | pcbank, pchdisk |
-| 1C00h | pchdisk.a86 | Fixed disk labels and geometry | — |
+| 1400h | pcdisk.a86 | Boot unit mapping, selection, record I/O, maintenance dispatch and floppy formatting | pcbank, pchdisk |
+| 1C00h | pchdisk.a86 | Fixed disk labels, geometry and sector I/O | — |
 | 2500h | mpm80.a86 | Startup, service dispatch and saved CALLN frame | pcbank, pcclock, pcdisk, lineedit, pcvideo |
 | 3000h | pcvideo.a86 | Display and keyboard | — |
 

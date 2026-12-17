@@ -13,9 +13,9 @@
 	org	hdorg
 	jmp	mount
 	jmp	translate
-	if 1-mpm
 	org	hdorg+6
 	jmp	raw
+	if 1-mpm
 	org	hdorg+9
 ; The installed floppy count determines the first fixed drive letter.
 countfd:
@@ -405,16 +405,17 @@ pack:	cmp	dx,cx
 outside:stc
 	ret
 
-	if 1-mpm
 ; DF32 HDMAINT extension. AH is the boot unit, ES:BX the guest buffer.
 ; 70h returns D1h on floppy boot, D2h on fixed boot. 71h deposits ROM
 ; CL,CH,DH (maximum CHS) in the buffer. 72h/73h read/write one 512-byte
 ; sector with ROM CX,DX. 74h checks the on-disk volume, using only DL.
 ; No logical disk or current DMA is required.
 raw:
+	if 1-mpm
 	cmp	al,40h
 	jne	hdprobe
 	jmp	countfd
+	endif
 hdprobe:
 	cmp	al,70h
 	jne	rawunit
@@ -455,7 +456,10 @@ rawio:	cmp	al,72h
 	jne	rawbad
 	test	ah,80h		; repartition only after booting from floppy
 	jnz	rawbad
+	cmp	dl,mounted	; preserve another drive's active translation
+	jne	hdstore
 	mov	mounted,0	; a subsequent login must reread the label
+hdstore:
 	push	ds
 	push	es
 	pop	ds
@@ -492,7 +496,6 @@ rawread:
 	rep	movsw
 	xor	al,al
 	ret
-	endif
 
 ; Matching layouts allow one copy on successful mount. Raw services and
 ; inspection share the scratch sector, never the active translation label.

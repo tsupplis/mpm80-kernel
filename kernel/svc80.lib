@@ -22,3 +22,4 @@ nsend   equ 22  ; same inputs -> write status or FFh (no I/O)
 nputy   equ 23  ; like nput, caller offers its final RET to XIDLE
 nsys    equ 24  ; select system code -> A nonzero if entering from an application
 napp    equ 25  ; resume code in the active data bank
+nmaint  equ 26  ; bank zero: B bank, D operation, E logical drive, HL caller DMA
