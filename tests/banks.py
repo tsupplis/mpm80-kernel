@@ -14,8 +14,8 @@ import time
 from mpm import KERNEL, ROOT, attach_roms, guest
 
 
-def symbol(name):
-    symbols = (KERNEL / 'pcbank.sym').read_bytes().split(b'\x1a')[0].decode('ascii')
+def symbol(name, module='pcbank'):
+    symbols = (KERNEL / (module + '.sym')).read_bytes().split(b'\x1a')[0].decode('ascii')
     return int(re.search(r'\b([0-9A-F]{4})\s+' + name + r'\b', symbols)[1], 16)
 
 
