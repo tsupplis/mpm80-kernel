@@ -2,10 +2,10 @@ SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),mpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),mpm80-$(s)-dev.img)
 SYSTEM = dir user console pip submit
-OS_CMDS = $(SYSTEM) stat ver80 edix
-DEV_CMDS = abort asm80 dskreset dump ed era eraq mpmstat printer prlcom rdt ren sched sdir set show spool stopsplr tod type
+OS_CMDS = $(SYSTEM) abort asm80 dskreset dump ed edix era eraq mpmstat printer prlcom rdt ren sched sdir set show spool stat stopsplr tod type ver80
+DEV_CMDS = asm80 ed pip submit
 OS_FILES = $(foreach c,$(OS_CMDS),../commands/$(c)/$(c).prl)
-DEV_FILES = $(foreach c,$(DEV_CMDS),../commands/$(c)/$(c).prl)
+DEV_FILES = $(wildcard ../dev/*.com ../dev/*.rel) $(foreach c,$(DEV_CMDS),../commands/$(c)/$(c).prl)
 MEDIA_SRC = Makefile diskdefs ../tools/pack_media.py ../tools/pack_floppy_320.py ../tools/pack_floppy_order.py ../kernel/boot.bin ../kernel/loader.bin
 MKMEDIA = python3 -B ../tools/pack_media.py --boot ../kernel/boot.bin --loader ../kernel/loader.bin
 

@@ -24,13 +24,11 @@ def prepare(folder, rtc=True):
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'dual.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/delay.prl', '0:DELAY.PRL')
     run(sys.executable, twist, 'twist', 'raw.img', 'boot.img')
-    shutil.copyfile(media / 'mpm80-320-dev.img', folder / 'dev.img')
     config = (media / 'mpmdual.cfg').read_text()
     assert 'rtc = 1' in config
     if not rtc:
         config = config.replace('rtc = 1', 'rtc = 0')
-    (folder / 'test.cfg').write_text(config + '\ndisk { drive=0 type="auto" file="boot.img" }\n'
-                                     'disk { drive=1 type="auto" file="dev.img" }\n')
+    (folder / 'test.cfg').write_text(config + '\ndisk { drive=0 type="auto" file="boot.img" }\n')
 
 
 def check(folder, rtc):
@@ -42,9 +40,9 @@ def check(folder, rtc):
             return (int.from_bytes(data, 'little') - start) % 0x1800b0
 
         con.wait('0A>', at_cursor=True)
-        con.command('b:tod')
-        screen = con.wait('0A>b:tod', prompt=True)
-        stamp = screen.split('0A>b:tod', 1)[1].splitlines()[1].strip()
+        con.command('tod')
+        screen = con.wait('0A>tod', prompt=True)
+        stamp = screen.split('0A>tod', 1)[1].splitlines()[1].strip()
         if rtc:
             # PCE takes local time at boot. TOD displays whole seconds.
             # Allow for rounding and the guest advancing before the first prompt.
@@ -65,12 +63,12 @@ def check(folder, rtc):
             today, tomorrow = 'Thu 12/31/81', 'Fri 01/01/82'
 
         def rollover(today, tomorrow):
-            con.command(f'b:tod {today[4:]} 23:59:56')
+            con.command(f'tod {today[4:]} 23:59:56')
             con.wait('Strike key to set time')
             start = ticks()
             con.send('key Return')
             con.wait(f'{today} 23:59:56', prompt=True)
-            schedule = f'b:sched {tomorrow[4:]} 00:00 ver80'
+            schedule = f'sched {tomorrow[4:]} 00:00 ver80'
             con.command(schedule)
             screen = con.wait(schedule, prompt=True)
             assert 'TPA Size' not in screen, screen
@@ -80,7 +78,7 @@ def check(folder, rtc):
             elapsed = ticks(start)
             assert 54 <= elapsed <= 81, (elapsed, screen)
             assert 'TPA Limit (0xC1FD)' in screen, screen
-            con.command('b:tod')
+            con.command('tod')
             screen = con.wait(f'{tomorrow} 00:00:', prompt=True)
             assert screen.count('TPA Size') == 1, screen
             print(f'PASS {tomorrow} rollover and scheduled VER80 after {elapsed} BIOS ticks', flush=True)
@@ -94,7 +92,7 @@ def check(folder, rtc):
         con.wait('1A>', at_cursor=True)
         con.command('user 0')
         con.wait('User Number = 0', prompt=True)
-        con.command('b:tod p')
+        con.command('tod p')
         con.wait(f'{tomorrow} 00:00:')
         con.send('key +Ctrl +Alt 1 -Alt -Ctrl')
         con.wait('Console 0')
@@ -129,11 +127,11 @@ def check(folder, rtc):
         rollover('Fri 12/31/99', 'Sat 01/01/00')
         for short, expected in [('02/29/00', 'Tue'), ('01/02/78', 'Sun'),
                                 ('01/02/79', 'Mon'), ('01/02/80', 'Wed')]:
-            con.command(f'b:tod {short} 12:34:56')
+            con.command(f'tod {short} 12:34:56')
             con.wait('Strike key to set time', at_cursor=True)
             con.send('key Return')
             con.wait(f'{expected} {short} 12:34:56', prompt=True)
-        con.command('b:tod 02/29/01 12:34:56')
+        con.command('tod 02/29/01 12:34:56')
         con.wait('Illegal time/date specification', prompt=True)
         print('PASS TOD century cutoff and February 29 in 2000 versus 2001', flush=True)
 

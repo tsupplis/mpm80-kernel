@@ -1,7 +1,7 @@
-# MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30
+# MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30 (Experimental)
 
 This port boots Digital Research MP/M II directly on an IBM PC or XT.
-The kernel and all 28 commands build from source. The distribution includes three pairs of disk images.
+The kernel and all 28 MP/M commands build from source. The distribution includes three pairs of disk images.
 
 ## Synopsis
 
@@ -9,7 +9,7 @@ The kernel and all 28 commands build from source. The distribution includes thre
 - The default build has one console and a 37.9K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>`.
 - The experimental dual build uses 256 KiB of RAM and gives each of two application banks a 48.2K TPA. Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles.
 - `USER` selects a file area. `CONSOLE` identifies the current session. In the dual build, you can leave EDIX open on one console and run another program on the other.
-- All 28 commands on the OS and development disks are page-relocatable `.PRL` files. The dual build also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
+- Disk A contains all 28 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. The dual build also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
 
 [Build from source and run regression tests](BUILD.md) · [MP/M II patch notes](patch.md)
 
@@ -105,8 +105,8 @@ The dual build reads the PC's real-time clock once at boot. The supplied
 PCE configuration uses local time. If the BIOS cannot supply a valid date
 and time, MP/M starts at midnight on September 14, 1981.
 
-The PC timer advances the MP/M clock after boot. Use `B:TOD` to read it
-or `B:TOD P` for a continuous display. Press a key to return to the prompt.
+The PC timer advances the MP/M clock after boot. Use `TOD` to read it
+or `TOD P` for a continuous display. Press a key to return to the prompt.
 Setting the time with TOD changes only the running MP/M session.
 
 To try the scheduler on console 0, enter the first command and press a
@@ -114,8 +114,8 @@ key when prompted. Enter the second command before midnight and leave
 the prompt free. VER80 should run at the start of January 1.
 
 ```text
-B:TOD 12/31/81 23:59:30
-B:SCHED 01/01/82 00:00 VER80
+TOD 12/31/81 23:59:30
+SCHED 01/01/82 00:00 VER80
 ```
 
 TOD and SCHED use `MM/DD/YY`. Years `80`–`99` mean 1980–1999 and
@@ -143,36 +143,22 @@ EDIX reads the keyboard directly and has its own editing keys.
 The TMP passes commands to the MP/M command line interpreter (CLI).
 `DIR`, `USER`, `CONSOLE`, `PIP` and `SUBMIT` have the system attribute
 in user 0 so they remain available from other user areas. A plain `DIR`
-on a fresh OS disk lists `CPM.SYS`, `STAT.PRL`, `VER80.PRL` and `EDIX.PRL`,
-then reports `System Files Exist`.
+lists the other files and reports `System Files Exist`.
 
 | OS disk (A) | Function |
 | --- | --- |
-| `CONSOLE` | Display the console number |
-| `DIR` or `DIR B:` | List files in the current user area on the selected drive |
-| [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
-| `PIP COPY.TXT=SEED.TXT` | Copy a file |
-| `STAT` | Disk and file status |
-| `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
-| `USER [n]` | Display or select a user area from 0 to 15 |
-| `VER80` | MP/M and BDOS versions, CPU mode, XBDOS address and TPA size |
-
-- EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
-- Ctrl-F opens the EDIX search prompt. Ctrl-S toggles case matching there.
-
-From `0A>`, prefix development commands with `B:`, as in `B:SHOW SPACE:`.
-In the dual build, `MPMSTAT` and `ABORT` also work directly at the prompt.
-
-| Development disk (B) | Function |
-| --- | --- |
 | `ABORT name [console]` | Stop a process on the specified console or the current one |
 | `ASM80` | Assemble 8080 source into Intel HEX |
+| `CONSOLE` | Display the console number |
+| `DIR` or `DIR B:` | List files in the current user area on the selected drive |
 | `DSKRESET [drives]` | Reset the selected drives, or all drives if omitted |
 | `DUMP filename` | Display a hexadecimal dump of a file |
 | `ED filename` | Line editor |
+| [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
 | `ERA filespec` | Erase matching files |
 | `ERAQ filespec` | Ask for confirmation before erasing each matching file |
 | `MPMSTAT` | Show processes, queues, console assignments and memory allocation |
+| `PIP COPY.TXT=SEED.TXT` | Copy a file |
 | `PRINTER [n]` | Display or select the logical printer number |
 | `PRLCOM name` | Convert a `.PRL` file to a `.COM` file |
 | `RDT` | MP/M debugger for 8080 programs |
@@ -182,12 +168,48 @@ In the dual build, `MPMSTAT` and `ABORT` also work directly at the prompt.
 | `SET` | Set file attributes, protection and directory labels |
 | `SHOW` | Display drive characteristics, users, labels or free space |
 | `SPOOL filename` | Send a file to the print spooler |
+| `STAT` | Disk and file status |
 | `STOPSPLR [console]` | Stop the spooler on the specified console or the current one |
+| `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
 | `TOD [P]` | Display the date and time once or continuously. Use `TOD MM/DD/YY HH:MM:SS` to set the clock. |
 | `TYPE filename` | Display a text file |
+| `USER [n]` | Display or select a user area from 0 to 15 |
+| `VER80` | MP/M and BDOS versions, CPU mode, XBDOS address and TPA size |
 
-- The development commands are supplied for evaluation. Both builds lack physical printer output. Only the dual build advances the clock and runs the resident scheduler.
-- Command sources are in `commands/`. Each command has its own Makefile, sources and bindings. The resident process sources are in `kernel/rsp/`.
+- EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
+- Ctrl-F opens the EDIX search prompt. Ctrl-S toggles case matching there.
+- Only the dual build advances the clock and runs the resident scheduler. Both builds lack physical printer output.
+- The MP/M commands build from `commands/`. Resident process sources are in `kernel/rsp/`.
+
+Disk B includes copies of `ASM80`, `ED`, `PIP` and `SUBMIT` from disk A,
+plus 12 CP/M `.COM` tools and two libraries from `dev/`. MP/M looks for
+a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
+`SYSTEM` to return to MP/M.
+
+| Development disk (B) | Function |
+| --- | --- |
+| `ASM80` | Assemble 8080 source into Intel HEX |
+| `BASCOM` | Microsoft BASIC compiler |
+| `BASLIB.REL` | BASIC library for programs that use the shared runtime |
+| `BRUN` | Microsoft BASIC runtime |
+| `ED filename` | Line editor |
+| `LIB80` | Digital Research relocatable library manager |
+| `LINK80` | Digital Research linker |
+| `MAC80` | Digital Research macro assembler for absolute code |
+| `MBASIC80` | Microsoft BASIC-80 5.21 interpreter |
+| `MSL80` | Microsoft LINK-80 linker |
+| `MSLIB80` | Microsoft library manager |
+| `MSM80` | Microsoft Macro-80 assembler |
+| `OBASIC` | Microsoft BASIC 4.51 interpreter |
+| `OBSLIB.REL` | BASIC library for standalone programs compiled with `/O` |
+| `PIP COPY.TXT=SEED.TXT` | Copy a file |
+| `RMAC80` | Digital Research relocating macro assembler |
+| `SID80` | Digital Research SID 1.4 debugger |
+| `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
+
+- On the 320 KiB pair, A has 124 KiB free and B has 18 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
+- Use `MAC80 PROG $SZ` to suppress the symbol file. Closing the default `.SYM` file causes a BDOS checksum error under MP/M.
+- To build a standalone `DEMO.BAS` on B, switch to `B:`, run `BASCOM DEMO=DEMO/O`, then `MSL80 DEMO.COM/N,DEMO/E` and `DEMO`. Name the output explicitly because MSL80 defaults to `.CPM`. Linking for BRUN requires a `BCLOAD` header that is absent from the distribution.
 
 ## Disk support
 

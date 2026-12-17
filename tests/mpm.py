@@ -95,20 +95,36 @@ def check(folder):
     twist = ROOT / 'tools/pack_floppy_order.py'
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320.img', 'logical.img')
     copy = ['cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'logical.img']
-    # On a 320 KiB disk the 64 directory entries follow one reserved track.
-    # Mask attribute bits so a hidden COM file cannot pass this check.
-    disk = (folder / 'logical.img').read_bytes()
-    names = {bytes(c & 0x7f for c in disk[i+1:i+12])
-             for i in range(4096, 6144, 32) if disk[i] < 16}
-    assert b'CPM     SYS' in names and all(
-        n == b'CPM     SYS' or n[8:] == b'PRL' for n in names), names
-    run(*copy, '0:CPM.SYS', 'boot.sys')
-    assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
-    for name in ('dir', 'user', 'console', 'pip', 'submit', 'stat', 'ver80', 'edix'):
-        run(*copy, '0:' + name + '.prl', name + '.prl')
-        source = ROOT / 'commands' / name / (name + '.prl')
-        assert (folder / (name + '.prl')).read_bytes() == source.read_bytes(), name
-    print('PASS native MP/M as CPM.SYS and eight PRL commands', flush=True)
+
+    def verify_disk(image, files):
+        # Mask the attribute bits so hidden files are checked too.
+        disk = (folder / image).read_bytes()
+        names = {bytes(c & 0x7f for c in disk[i+1:i+12])
+                 for i in range(4096, 6144, 32) if disk[i] < 16}
+        expected = {f'{stem:8}{ext:3}'.upper().encode()
+                    for stem, ext in (name.split('.') for name in files)}
+        assert names == expected, (names - expected, expected - names)
+        for name, source in files.items():
+            run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', image, '0:' + name, name)
+            assert (folder / name).read_bytes() == source.read_bytes(), name
+
+    def commands(names):
+        return {n + '.prl': ROOT / 'commands' / n / (n + '.prl') for n in names.split()}
+
+    os_files = commands('abort asm80 console dir dskreset dump ed edix era eraq mpmstat '
+                        'pip printer prlcom rdt ren sched sdir set show spool stat stopsplr '
+                        'submit tod type user ver80')
+    os_files['cpm.sys'] = KERNEL / 'mpm.sys'
+    verify_disk('logical.img', os_files)
+    print('PASS native MP/M as CPM.SYS and 28 PRL commands', flush=True)
+
+    run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
+    dev_files = commands('asm80 ed pip submit')
+    for name in ('bascom.com baslib.rel brun.com lib80.com link80.com mac80.com mbasic80.com '
+                 'msl80.com mslib80.com msm80.com obasic.com obslib.rel rmac80.com sid80.com').split():
+        dev_files[name] = ROOT / 'dev' / name
+    verify_disk('dev.img', dev_files)
+    print('PASS development disk with four PRLs, 12 COM tools and two libraries', flush=True)
 
     def boot(con):
         screen = con.wait('0A>', at_cursor=True)
@@ -120,8 +136,10 @@ def check(folder):
     run(*copy, 'area3.txt', '3:AREA3.TXT')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     before = (folder / 'boot.img').read_bytes()
+    shutil.copyfile(ROOT / 'media/mpm80-320-dev.img', folder / 'tools.img')
     (folder / 'test.cfg').write_text((ROOT / 'media/mpm80.cfg').read_text() +
-                                    '\ndisk { drive=0 type="auto" file="boot.img" }\n')
+                                    '\ndisk { drive=0 type="auto" file="boot.img" }\n'
+                                    'disk { drive=1 type="auto" file="tools.img" }\n')
     with guest(folder) as con:
         def command(line, marker, prompt):
             con.command(line)
@@ -164,6 +182,15 @@ def check(folder):
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     with guest(folder) as con:
         boot(con)
+        con.command('b:mbasic80')
+        con.wait('Ok', at_cursor=True)
+        con.command('print 81/9')
+        con.wait('print 81/9')
+        screen = con.wait('Ok', at_cursor=True)
+        assert ' 9 ' in screen.split('print 81/9', 1)[1], screen
+        con.command('system')
+        con.wait('0A>', at_cursor=True)
+        print('PASS MBASIC80 from B and return to MP/M')
         con.command('edix edit.txt')
         screen = con.wait('Ctrl-S save')
         assert screen.startswith('edit') and 'EDIX  EDIT.TXT' in screen, screen
