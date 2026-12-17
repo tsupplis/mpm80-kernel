@@ -81,6 +81,8 @@ def check(folder):
         con.command('spin')
         con.wait('SPIN running', at_cursor=True)
         select(1)
+        con.wait('0A>', at_cursor=True)
+        con.command('user 1')
         con.wait('1A>', at_cursor=True)
         con.command('abort spin 1')
         con.wait('Abort failed.', prompt=True)

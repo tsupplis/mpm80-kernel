@@ -95,7 +95,7 @@ $(filter %.spr,$(MPM_INPUTS)): Makefile
 
 # Check the installed C400h-F7FFh region (including RSP placement and
 # SYSDAT) and the CBIOS. A different image must use full bank copies.
-COMMON_SHA = 14bfdb64f26c8dbbafe3fd3a8da4f68da09a2d17a2e05c408ccd31cf47fd81cb
+COMMON_SHA = 70acf01bff04658375ad6e170d762e468d108ceaf5dff08cd56fd5ff64ef26d4
 layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
 	@fast=0; if { tail -c 13312 $<; cat v20bios.com; } | shasum -a 256 | grep -q '^$(COMMON_SHA) '; then \
 	    fast=1; else echo "New common modules. Using full bank copies."; fi; \

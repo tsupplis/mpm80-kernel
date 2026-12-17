@@ -24,7 +24,7 @@ def check(folder):
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     # Use different input and output on each bank. Both files belong to
-    # user 0, where EDIX and VER80 are installed as ordinary PRLs.
+    # user 0, the initial user area on both consoles.
     for name in ('first', 'second'):
         (folder / name).write_bytes(name.encode() + b'\r\n\x1a')
         run(*copy, 'raw.img', name, '0:' + name + '.txt')
@@ -89,9 +89,10 @@ def check(folder):
             screen = con.frame(limit, clocks=20000)
             rows = screen.splitlines()
             assert 'Console 1' not in rows[24] and '1A>' not in screen, screen
+            assert screen.count('0A>') <= 1, screen
             if 'Console 0' in rows[24] and ''.join(rows[:24]).rstrip().endswith('0A>'):
                 hidden = con.frame(limit, clocks=0, address='800:0').splitlines()
-                if 'Console 1' in hidden[24] and ''.join(hidden[:24]).rstrip().endswith('1A>'):
+                if 'Console 1' in hidden[24] and ''.join(hidden[:24]).rstrip().endswith('0A>'):
                     break
         else:
             raise AssertionError(f'Both consoles did not start\n{screen}')
@@ -112,8 +113,9 @@ def check(folder):
         report(0)
         first = edit('first', 'x')
         select(1)
-        con.wait('1A>', at_cursor=True)
-        command('console', 'Console = 1', '1A>')
+        con.wait('0A>', at_cursor=True)
+        command('console', 'Console = 1', '0A>')
+        command('user 1', 'User Number = 1', '1A>')
         command('help80 pip', 'PIP COPY.TXT=SEED.TXT', '1A>')
         print('PASS HELP80 in user 1 with EDIX active on console 0', flush=True)
         command('user 0', 'User Number = 0', '0A>')

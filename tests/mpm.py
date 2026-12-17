@@ -170,12 +170,33 @@ def check(folder):
                 assert reply.startswith('Unknown topic.'), screen
         print('PASS HELP80 index, all 32 command topics and invalid requests', flush=True)
         s = command('dir', 'Directory for User  0:', '0A>')
-        assert 'VER80    PRL' in s and 'AREA3    TXT' not in s, s
+        listing = s.split('Directory for User  0:')[-1]
+        assert 'TYPE     PRL' in listing and 'System Files Exist' in listing, s
+        for name in ('VER80    PRL', 'ED       PRL', 'EDIX     PRL', 'AREA3    TXT'):
+            assert name not in listing, s
         command('user 3', 'User Number = 3', '3A>')
         command('console', 'Console = 0', '3A>')
         s = command('dir', 'Directory for User  3:', '3A>')
         listing = s.split('Directory for User  3:')[-1]
-        assert 'AREA3    TXT' in listing and 'VER80    PRL' not in listing, s
+        assert 'AREA3    TXT' in listing and 'TYPE     PRL' not in listing, s
+        command('ed', 'Filename Required', '3A>')
+        con.command('edix area3.txt')
+        screen = con.wait('Ctrl-S save')
+        assert screen.startswith('User 3') and 'EDIX  AREA3.TXT' in screen, screen
+        con.send('key +Ctrl q -Ctrl')
+        con.wait('3A>', at_cursor=True)
+        print('PASS EDIX opened the file in user 3', flush=True)
+        con.command('b:')
+        con.wait('3B>', at_cursor=True)
+        con.command('ver80')
+        con.wait('TPA Size (56.2K)')
+        con.wait('3B>', at_cursor=True)
+        con.command('b:ver80')
+        con.wait('VER80?')
+        con.wait('3B>', at_cursor=True)
+        print('PASS user 3 finds VER80 on the system drive unless a drive is specified', flush=True)
+        con.command('a:')
+        con.wait('3A>', at_cursor=True)
         command('user 0', 'User Number = 0', '0A>')
         # A drive by itself parses successfully but has a blank filename.
         # Run the target afterwards and verify the whole disk at shutdown.
@@ -211,6 +232,23 @@ def check(folder):
     assert (folder / 'boot.img').read_bytes() == before
     assert (folder / 'tools.img').read_bytes() == tools.read_bytes()
     print('PASS resident CBIOS code, read-only error recovery and unchanged disks')
+
+    # The shared loader always loads from A:. Simulate a different unit
+    # only at kernel entry, leaving both disk images and boot stages intact.
+    with guest(folder) as con:
+        con.send('bs 51:2500 1 1\ngb\ns cpu')
+        con.frame(time.monotonic() + 10, clocks=0)
+        status = (folder / 'pce.log').read_bytes().split(b'-s cpu')[-1]
+        assert b'CS=0051  IP=2500' in status and b'DX=0000' in status, status[-500:]
+        con.send('r dx 1\nbc')
+        con.wait('0B>', at_cursor=True)
+        limit = time.monotonic() + 3
+        assert con.read('3000:f77b', 1, limit) == b'\x02'  # system drive B:
+        assert con.read('3000:f7c4', 1, limit) == b'\x01'  # temp drive A:
+        con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
+        con.wait('Console 1')
+        con.wait('0B>', at_cursor=True)
+        print('PASS simulated kernel entry with DL=1 selects B: for both TMPs and keeps temp on A:')
 
     # Use a second boot so the existing no-write check stays independent.
     # Distinct whole records span logical tracks and end partway into a sector.

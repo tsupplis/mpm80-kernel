@@ -10,6 +10,7 @@ entry:	cli
 	mov	ax,cs
 	mov	ss,ax
 	mov	sp,bootorg
+	push	dx		; loader supplies the zero-based BIOS unit in DL
 	mov	ds,ax
 	sti
 	cld
@@ -52,6 +53,15 @@ memory:	sub	ax,64
 	xor	ax,ax
 	mov	cx,sysbas/2
 	rep	stosw
+; SYSDAT is the last installed page below the CBIOS. Only floppy
+; numbers map directly to MP/M drives. Leave the temp drive alone.
+	pop	dx
+	cmp	dl,4
+	jae	keepdrv
+	inc	dl
+	mov	di,biobase-100h+sysdrv
+	mov	es:[di],dl
+keepdrv:
 	call	clkrtc
 	call	bkget
 	mov	dx,es

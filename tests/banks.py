@@ -154,9 +154,8 @@ def fixed_disks(con):
     con.command('edix batch.sub')
     con.wait('Ctrl-S save')
     con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
-    con.wait('1A>', at_cursor=True)
-    con.command('user 0')
-    con.wait('User Number = 0', prompt=True)
+    con.wait('Console 1')
+    con.wait('0A>', at_cursor=True)
     for drive, block in [('c', 4094), ('d', 4095)]:
         con.command(f'type {drive}:end.txt')
         screen = con.wait(f'0A>type {drive}:end.txt', prompt=True)

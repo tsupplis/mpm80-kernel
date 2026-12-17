@@ -101,14 +101,14 @@ XREMOVE$FILES:
 syinit:
 	;HL = sysdat page address
 	shld sysdat
-	mvi l,14! lxi b,bnkbdos+1
-	mov a,m! mov d,a! stax b
- 	xchg! mvi l,3
+	push h	; SYSDAT for the banked BDOS header
+	mvi l,14! mov a,m! sta bnkbdos+1
+	mov h,a! mvi l,3
 	shld bnkbdosinit
 	MVI L,6! SHLD XREMOVE$FILES+1
 	MVI L,9! LXI D,COMMON$DMA
 	MOV M,E! INX H! MOV M,D! INX H
-	XCHG! LHLD SYSDAT! XCHG
+	POP D
 	MOV M,E! INX H! MOV M,D
 	INX H! PUSH H
 bnkbdosinit equ $+1
@@ -153,8 +153,8 @@ syinitcontd:
 	mvi c,makeque! lxi d,listcqcb! call xdos
 	;INHIBIT MXList EXCLUSION
 	LXI H,0FFFFH! SHLD LISTNMSGS! SHLD LISTMSGCNT
-	;get the directory buffer address
-	mvi c,0! call seldskf
+	; Get the shared directory buffer from the boot drive, even if A: is empty.
+	lhld sysdat! mvi l,sysdrv! mov c,m! dcr c! call seldskf
 	lxi d,8! dad d! mov e,m! inx h! mov d,m
 	JMP SYINITEXTRA
 ;

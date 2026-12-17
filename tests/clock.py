@@ -113,9 +113,8 @@ def check(folder, rtc):
 
         # Continuous console writes leave few IRQs in user code.
         con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
-        con.wait('1A>', at_cursor=True)
-        con.command('user 0')
-        con.wait('User Number = 0', prompt=True)
+        con.wait('Console 1')
+        con.wait('0A>', at_cursor=True)
         con.command('tod p')
         con.wait(f'{tomorrow} 00:00:')
         con.send('key +Ctrl +Alt 1 -Alt -Ctrl')

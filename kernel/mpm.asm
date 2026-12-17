@@ -463,10 +463,10 @@ mpm:
 	LXI	H,0EH
 	DAD	D
 	MOV	M,B
-;        tmp$pd.disk$slct = i;
+;        Start each TMP on drive A, user 0, independent of its console.
 	LXI	H,16H
 	DAD	D
-	MOV	M,B
+	MVI	M,0
 ;        do j = 0 to 100;
 	MVI	C,202
 	LHLD	TMPSTKADR
@@ -484,8 +484,7 @@ mpm:
 	mvi	c,247
 	ldax	b
 	mov	b,a
-	mvi	c,2
-	MOV	M,C
+	MVI	M,2
 	INX	H
 	MOV	M,B
 

@@ -33,9 +33,12 @@ def check(folder):
         typekeys('@+Ctrl w -Ctrl','@+Ctrl b -Ctrl','@+Ctrl k -Ctrl','console')
         line('0A>console')
         typekeys('@+Ctrl +Alt 2 -Alt -Ctrl')
+        con.wait('Console 1')
+        line('0A>')
+        con.command('user 1')
         line('1A>')
         con.command('user')
-        con.wait('User Number = 1',prompt=True)
+        assert 'User Number = 1' in con.wait('1A>user', prompt=True).split('1A>user')[-1]
         typekeys('@Up')
         line('1A>user')
         typekeys('@+Ctrl +Alt 1 -Alt -Ctrl')

@@ -16,7 +16,7 @@ import time
 import banks
 
 
-SOURCE_SHA = '4a84790e14bf990ad26ee56bd41ff19fd3b2a3eb2f488455194de239e749e499'
+SOURCE_SHA = '1ad68043e6ec129f94e23885e21219050338c9ea70f46d1cd99bbe5248c67d36'
 
 # Half-open ranges covering the words observed on console 0. Keep 20 table
 # entries so the timed guest pays the same loop overhead. This excludes live
@@ -85,9 +85,8 @@ def second_console(con):
     con.command('edix other.txt')
     con.wait('Ctrl-S save')
     con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
-    con.wait('1A>', at_cursor=True)
-    con.command('user 0')
-    con.wait('User Number = 0', prompt=True)
+    con.wait('Console 1')
+    con.wait('0A>', at_cursor=True)
     print('Production table, console 1 with EDIX on console 0', flush=True)
     return 4090, 1
 

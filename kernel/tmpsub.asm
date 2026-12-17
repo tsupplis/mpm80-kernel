@@ -150,10 +150,21 @@ tmp:
 	DAD	SP
 	MOV	M,A
 ;      subflgadr = xdos (system$data$adr,0) + 128;
-	lxi	h,123	;offset to system file drive
+	lxi	h,sysdrv
 	dad	d
 	mov	a,m
 	sta	submitfcb
+; TMP starts in user 0 on A. Select a different system drive once,
+; before looking up the console startup file or displaying the prompt.
+	cpi	2
+	jc	tmpdrv
+	push	d
+	dcr	a
+	mov	e,a
+	mvi	c,14
+	call	bdos
+	pop	d
+tmpdrv:
 	LXI	h,80H
 	DAD	D
 	SHLD	SUBFLGTBLADR
