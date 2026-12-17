@@ -34,10 +34,11 @@ pcdisk.h86: pcdisks.lib
 %.bin: %.h86
 	$(H862BIN) $< $@
 
-# Keep DRI's link order. All five SPR files and GENSYS are built locally.
+# Place instruction-only XDOS modules below common memory. INIT and the
+# dispatcher contain tables that must be readable in every data bank.
 MPM_OBJ = obj/mpm
 MPM_INPUTS = $(addprefix $(MPM_OBJ)/,gensys.com resbdos.spr bnkbdos.spr xdos.spr bnkxdos.spr tmp.spr)
-XDOS = ver datapg mpm rlsmx rlsdev cli tick clock attach xdos dsptch queue flag memmgr th lst patch clbdos xdosif
+XDOS = ver datapg cli queue rlsmx rlsdev tick clock memmgr flag th lst mpm attach xdos dsptch patch clbdos xdosif
 ISIS ?= isis
 PLM80 = :F1:plm80
 ifdef PLM80DIR
@@ -66,7 +67,7 @@ $(MPM_OBJ)/%.asm: %.asm | $(MPM_OBJ)
 
 $(MPM_OBJ)/map80.lib: map80.lib | $(MPM_OBJ)
 	cp $< $@
-$(MPM_OBJ)/tmpsub.rel: $(MPM_OBJ)/map80.lib
+$(MPM_OBJ)/tmpsub.rel $(MPM_OBJ)/bnkbdos.rel $(MPM_OBJ)/xdos.rel $(MPM_OBJ)/resbdos.rel: $(MPM_OBJ)/map80.lib
 $(MPM_OBJ)/%.rel: $(MPM_OBJ)/%.asm Makefile
 	cd $(MPM_OBJ) && $(TNYLPO) -n ../../../dev/rmac80.com $*
 	test -s $@
@@ -86,16 +87,18 @@ $(filter %.spr,$(MPM_INPUTS)): Makefile
 	    $(TNYLPO) ../../../dev/link80.com '$(@F)=$(subst $(space),$(comma),$(basename $(notdir $(filter %.rel,$^))))[os]' <> $(@F).in; }
 	test -s $@
 
-# The partial copy ranges in pcbank.a86 depend on this XDOS/RESBDOS
-# layout. Fall back to copying all common memory if either module changes.
-COMMON_SHA = 2a7727ba674755471f6ed4370e9d7d510a6744afa64cba53888ad657ee74cc4d
-layout.lib: $(MPM_OBJ)/xdos.spr $(MPM_OBJ)/resbdos.spr Makefile
-	@fast=0; if cat $(filter %.spr,$^) | shasum -a 256 | grep -q '^$(COMMON_SHA) '; then \
+# Check the installed C400h-F7FFh region (including RSP placement and
+# SYSDAT) and the CBIOS. A different image must use full bank copies.
+COMMON_SHA = bb4b609b473a3ed7978c117f28e8d16f5b2680bd9c06cb68717efad930bcfcb1
+layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
+	@fast=0; if { tail -c 13312 $<; cat v20bios.com; } | shasum -a 256 | grep -q '^$(COMMON_SHA) '; then \
 	    fast=1; else echo "New common modules. Using full bank copies."; fi; \
 	    printf 'fastcopy equ %s\r\n' "$$fast" > $@
-	# LINK emits TOD relative to XDOS. Resolve it before MP/M publishes DATAPG.
-	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i+=2) if($$i=="TOD") a=$$(i-1)} \
-	    END {if(a !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/ || a>"21FB") exit 1; \
+	# LINK offsets are relative to C400h. Even full copies require the
+	# startup stacks and live XDOS data to be in common memory.
+	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i+=2) sym[$$i]=$$(i-1)} \
+	    END {a=sym["TOD"]; if(sym["STKTBL"]<"0E00" || sym["MXPROC"]<"0E00" || \
+	         a !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/ || a<"0E00" || a>"21FB") exit 1; \
 	         printf "todoff equ 0%sh\r\n",a}' $(MPM_OBJ)/xdos.sym >> $@
 
 # XIOS occupies one absolute page. Reserve 20 bytes for its flag-set stack.
@@ -113,7 +116,7 @@ rsp:
 $(RSP_FILES): | rsp
 	test -s $@
 
-# Two TMPs, two application banks and common memory starting at C300h.
+# Two TMPs, two application banks and common memory starting at D200h.
 COMMON_PAGE := $(shell awk '{sub(/\r$$/,"")} $$1=="dualbas" && $$3 ~ /^0[0-9a-fA-F][0-9a-fA-F]00h$$/ {print substr($$3,2,2)}' map80.lib)
 SEGMENTS = y 2 $(COMMON_PAGE) n y y y y '' '00,$(COMMON_PAGE),00,01' '00,$(COMMON_PAGE),00,02' y
 $(MPM_OBJ)/mpm.sys: $(RSP_FILES) $(MPM_INPUTS) $(MPM_OBJ)/bnkxios.spr map80.lib Makefile
@@ -132,14 +135,14 @@ $(MPM_OBJ)/system.bin: $(MPM_OBJ)/mpm.sys Makefile
 	    my $$size = (0xf8 - $$s[16])*256; \
 	    die "GENSYS layout incompatible with mpm80.a86\n" unless \
 	      length($$_) >= 256 && length($$_) <= $$size && length($$_) == 128 * unpack("x120v", $$_) && \
-	      "@s[0,1,3,4,5,7,8,11,13,16,20,21,22,23]" eq "247 2 255 255 0 245 233 199 195 131 0 195 0 1" && \
-	      "@s[15,24,25,26,27,122,124,125,248,249,254,255]" eq "3 0 195 0 2 18 195 3 2 135 0 196" && \
+	      "@s[0,1,3,4,5,7,8,11,12,13,14,16,20,21,22,23]" eq "247 2 255 255 0 245 230 196 242 245 161 132 0 210 0 1" && \
+	      "@s[15,24,25,26,27,122,124,125,248,249,254,255]" eq "3 0 210 0 2 18 210 3 2 136 0 242" && \
 	      "@s[80,81,82,83,243]" eq "0 247 192 246 246"; \
 	    my $$data = substr($$_,0,256,""); \
 	    my $$img = ("\0" x ($$size - 256 - length($$_))) . join("",reverse unpack("(a128)*", $$_)) . $$data; \
 	    die "Invalid XIOS or XDOS vector\n" unless substr($$img,($$s[13]-0xf8)*256,3) eq pack("C3",0xc3,0x4b,$$s[13]) && \
 	      substr($$img,($$s[11]-0xf8)*256,1) eq "\xc3"; print $$img' $< > $@
-	test $$(wc -c < $@) -eq 29952
+	test $$(wc -c < $@) -eq 29696
 
 mpm80k.h86: $(NATIVE) ../tools/build_kernel_hex.py
 	python3 ../tools/build_kernel_hex.py $(filter %.h86,$^) > $@
@@ -156,7 +159,7 @@ mpm.sys: mpm80k.h86 v20bios.com $(MPM_OBJ)/system.bin Makefile
 	    my $$paras = (length($$cmd)-128)/16; \
 	    substr($$cmd,1,2) = substr($$cmd,5,2) = pack("v",$$paras); \
 	    print $$cmd' $(basename $<).cmd v20bios.com $(filter %/system.bin,$^) > $@
-	test $$(wc -c < $@) -eq 45184
+	test $$(wc -c < $@) -eq 44928
 
 check: all
 	shasum -a 256 -c boot.sha

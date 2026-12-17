@@ -3924,7 +3924,9 @@ lock$max:	db	0			;
 open$max:	db	0			;
 ;
 ;	bios access table
-bios	equ	$		;base of the bios jump table
+; Banked BDOS shares the resident XIOS table with RESBDOS.
+	maclib map80
+bios	equ	xiostb
 bootf	equ	bios		;cold boot function
 wbootf	equ	bootf+3		;warm boot function
 constf	equ	wbootf+3	;console status function

@@ -31,14 +31,5 @@ patch:
 ;0040h-004fh
 	dw	0,0,0,0
 	dw	0,0,0,0
-;0050h-005fh
-	dw	0,0,0,0
-	dw	0,0,0,0
-;0060h-006fh
-	dw	0,0,0,0
-	dw	0,0,0,0
-;0070h-007fh
-	dw	0,0,0,0
-	dw	0,0,0,0
-
+; The remaining 48 bytes fund the application entry gate and SYSDAT copy.
 	end

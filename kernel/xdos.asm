@@ -1,5 +1,6 @@
 	title	 'MP/M II V2.0 Extended Disk Operating System'
 	name	'xdos'
+	maclib map80
 	dseg
 @@xdos:
 	public	@@xdos
@@ -447,6 +448,34 @@ xdos:
 	INX	H
 	MOV	M,D
 @39A:
+; A new application starts with its entry PC at the top of its stack.
+; Prepend the XIOS return gate once. System processes (FFh) and bank
+; zero already execute in the system code segment.
+	lxi	h,15
+	dad	b
+	mov	a,m
+	ora	a
+	jz	initdr
+	inr	a
+	jz	initdr
+	push	d
+	lxi	h,4
+	dad	b
+	mov	e,m
+	inx	h
+	mov	d,m
+	dcx	d
+	dcx	d
+	mov	m,d
+	dcx	h
+	mov	m,e
+	xchg
+	lxi	d,usrret
+	mov	m,e
+	inx	h
+	mov	m,d
+	pop	d
+initdr:
 ;            pd.drvacc = 0;
 	lxi	h,1ch
 	dad	b

@@ -422,7 +422,9 @@ prlcodeadr:
 prlen:
 	ds	2
 
-	cseg
+; The loader accesses these constants through the active data bank.
+	public	clitxt,cliend
+clitxt:
 ;  declare tfcb$default (50) byte data (
 tfcbdefault:
 	db	0
@@ -493,6 +495,8 @@ user0:
 	db	'  (User 0)'
 	db	'$'
 
+cliend:
+	cseg
 ;  pmove:
 pmove:
 	; BC = COUNT, DE = SOURCE ADR, HL = DEST ADR

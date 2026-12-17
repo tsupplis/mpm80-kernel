@@ -70,7 +70,7 @@
 	extrn	datapg
 
 ;  declare sysdat address external;
-	extrn	sysdat
+	extrn	sysdat,bootdat
 
 ;  declare rlr address external;
 	extrn	rlr
@@ -266,7 +266,8 @@ mpm:
 
 ;      stackptr = .init$stk+48;
 ;      rlr = .init$pd;
-	lhld	sysdat
+	lhld	bootdat
+	shld	sysdat
 	mvi	l,245
 	lxi	d,xbdos
 	mov	m,e

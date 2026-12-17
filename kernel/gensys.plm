@@ -394,6 +394,7 @@ $include (sysdat.lit)
   declare wordadr address;
   declare word based wordadr address;
   declare act$xios$common$base address;
+  declare single$page$xios boolean;
 
   declare cmn$xdos$record address;
   declare cmn$xdos$jmp$tbl (20) address;
@@ -1186,6 +1187,9 @@ start:
   sysdatadr(0) = 0;
   sysdatadr(1) = mem$top;
   call write$preamble;
+  /* Keep the RSP descriptors and queue buffers common. RESBDOS and
+     XDOS must remain adjacent for the vectors just below RESBDOS. */
+  if bank$switched then call load$reloc$write$rsps;
   call load$reloc (.('RESBDOS SPR$'),.resbdos$base);
   call Fx$Wr;
   call move (3,.sctbfr(0).record(009),.resbdos009);
@@ -1198,12 +1202,24 @@ start:
   wordadr = .FCBout(33);
   call set$random$record (.FCBout);
   cmn$xdos$record = word - 1;
-  call load$reloc$write$rsps;
+  if not bank$switched then call load$reloc$write$rsps;
+  /* The bottom of XDOS is system code, private to bank zero. */
+  single$page$xios = bank$switched and (cur$base <= common$base);
+  if single$page$xios then cur$base = xios$jmp$tbl$base + 1;
   if bank$switched
     then call load$reloc (.('BNKXIOS SPR$'),.bnkxios$base);
     else call load$reloc (.('RESXIOS SPR$'),.bnkxios$base);
   wordadr = .sctbfr(0).record(001);
   act$xios$common$base = word;
+  if single$page$xios then
+    if (prgsiz <> 256) or (bufsiz <> 0) or
+       (act$xios$common$base < cur$top) or
+       (act$xios$common$base > cur$top + 239) then
+    do;
+      call print$console$buffer (.(0dh,0ah,
+        '*** XIOS or its vectors do not fit the jump table ***','$'));
+      go to error;
+    end;
   if act$xios$common$base < (double (common$base)*256) then
   do;
     call print$console$buffer (.(0dh,0ah,
@@ -1216,7 +1232,11 @@ start:
   call move (6,.xdos003,(act$xios$common$base-cur$top)+.sctbfr(0).record(009));
   call move (2,.sysdatadr,(act$xios$common$base-cur$top)+.sctbfr(0).record(015));
   call move (256,.sctbfr(0).record(000),.bnkxios000);
-  call Fx$Wr;
+  /* Write$system$dat installs the patched table in the preamble.
+     Resume downward allocation below the XDOS instruction area. */
+  if single$page$xios
+    then cur$base = xdos$base;
+    else call Fx$Wr;
   call load$reloc (.('BNKBDOS SPR$'),.bnkbdos$base);
   call Fx$Wr;
   call load$reloc (.('BNKXDOS SPR$'),.bnkxdos$base);

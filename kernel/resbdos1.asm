@@ -1,5 +1,6 @@
 	title	'MP/M II V2.0  Resident Portion of Banked BDOS'
 	cseg
+	maclib map80
 ;***************************************************************
 ;***************************************************************
 ;**                                                           **
@@ -224,6 +225,7 @@ LISTMSGCNT:
 	dw	listcqcb-4	;owner Process Descriptor adr
 
 xbdos:	;arrive here from user programs
+	call sysin	; retain the caller's data and stack bank
 	mov a,c! ora c ; test function code
 	jz reboot ;zero terminates calling process
 	jp notXDOS ;jump if a BDOS call

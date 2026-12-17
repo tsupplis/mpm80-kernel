@@ -642,7 +642,7 @@ patch:
 ;
 ;	bios external jump table
 ;
-bios	equ	$		;base of the bios jump table
+bios	equ	xiostb		;RSPs now separate RESBDOS from XIOS
 bootf	equ	bios		;cold boot function
 wbootf	equ	bootf+3		;warm boot function
 constf	equ	wbootf+3	;console status function

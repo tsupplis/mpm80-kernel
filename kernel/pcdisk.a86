@@ -255,6 +255,7 @@ firsthd:
 	pop	dx
 	or	al,al
 	jz	absent
+	call	bkfixed		; BDOS may now publish a fixed-disk allocation vector
 	mov	drv,dl
 	mov	al,dl
 	sub	al,7eh

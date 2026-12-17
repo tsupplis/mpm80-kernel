@@ -32,9 +32,9 @@ remfl:
 	public	remfl
 	jmp	$-$
 
-	public	sysdat
-sysdat:
-	dw	$-$
+	public	bootdat
+bootdat:
+	dw	$-$		; GENSYS supplies the SYSDAT pointer here
 
 ;  declare Proc$Address$Table (20) address initial (
 ;    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0);
@@ -50,9 +50,12 @@ copyright:
 serial:
 	db	'654321'
 
-	public	mpmver
-mpmver:
-	dw	0120h
+; XDOS reads these through the active data segment after startup.
+	dseg
+	public	sysdat,mpmver
+sysdat:	ds	2
+mpmver:	dw	0120h
+	cseg
 
 	public	ver
 ver:

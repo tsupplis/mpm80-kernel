@@ -179,8 +179,8 @@ def check(folder):
         print('PASS ED rejects reserved names, wildcard, extra filename and missing name', flush=True)
         command('pip b:copy.txt=keep.bak', 'ERROR - MAKE FILE NONRECOVERABLE - B:COPY.$$$', '0A>')
         report = command('ver80', 'Machine (8080)', '0A>')
-        for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xC2FD)',
-                      'TPA Size (48.4K)'):
+        for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xD1FD)',
+                      'TPA Size (52.2K)'):
             assert field in report, report
         # Compare both code regions around the mutable disk structures.
         symbols = (KERNEL / 'v20bios.sym').read_bytes().split()

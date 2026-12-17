@@ -25,6 +25,10 @@ bkwarm:				; publish warm boot jump (clobbers DS)
 bkuser:				; AX = segment -> CF clear for active user only
 	org	bnkorg+15
 bkdma:				; CH bank, BX directory, DI DMA -> DX segment or CF
+	org	bnkorg+18
+bkfixed:			; Keep both fixed-disk allocation vectors live until reboot
+	org	bnkorg+21
+bkcode:				; AX = system instruction segment
 	org	clkorg
 clkrtc:				; seed XDOS time before installing IRQ0
 	org	clkorg+3

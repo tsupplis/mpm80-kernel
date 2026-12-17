@@ -11,7 +11,7 @@ nsec    equ 11  ; BC logical record
 ndma    equ 12  ; BC DMA offset
 nread   equ 13  ; read one record -> A zero or one (error)
 nwrit   equ 14  ; write one record -> same status
-nbank   equ 15  ; C bank -> resume in that bank (CS and DS)
+nbank   equ 15  ; C bank -> select data and stack, execute system code
 nwarm   equ 16  ; publish bank zero's warm boot vector
 nstart  equ 17  ; start delay ticks
 nstop   equ 18  ; stop delay ticks
@@ -20,3 +20,5 @@ nedit   equ 20  ; D console, C key, HL line buffer -> A one on Return
 nget    equ 21  ; B bank, HL directory buffer -> read status or FFh
 nsend   equ 22  ; same inputs -> write status or FFh (no I/O)
 nputy   equ 23  ; like nput, caller offers its final RET to XIDLE
+nsys    equ 24  ; select system code -> A nonzero if entering from an application
+napp    equ 25  ; resume code in the active data bank

@@ -1,7 +1,7 @@
 ; MP/M II. Resident PC CBIOS in F800-FFFF.
 	maclib map80
 	maclib svc80
-	org dualbas
+	org xiostb
 	jmp vectors
 	jmp warm
 	jmp biobase+6
@@ -111,7 +111,7 @@ signal:	di
 	push h
 	lxi h,0
 	dad sp
-	lxi sp,dualbas+100h
+	lxi sp,xiostb+100h
 	push h
 	push b
 	push d
@@ -128,4 +128,12 @@ signal:	di
 	jnz signal
 resume:	pop psw
 	jmp pdisp
+
+; Private code gates. Leave the final 20 bytes for the flag stack.
+	if $ gt sysin
+	dw BADGATE
+	endif
+	org sysin
+	jmp codein
+	jmp codeout
 	end

@@ -99,6 +99,12 @@ hdalv:	ds	1024	; two vectors for up to 4096 blocks each
 	dw	BADVEC
 	endif
 	jmp	edit
+	if	$ ne codein
+	dw	BADGATE
+	endif
+	jmp	enter
+	jmp	leave
+	jmp	preempt
 
 ; SYSTEMINIT supplies the direct warm boot entry in HL.
 init:	mvi	a,0c3h
@@ -125,4 +131,31 @@ record:	lxi	h,dirbuf
 ; EDITLN consumes one key. TMP owns the line buffer and waits for input.
 edit:	mvi	a,nedit
 	jmp	native
+
+; XBDOS takes C and DE. Only the outer call needs a return through
+; LEAVE. Keep that continuation on the calling process's own stack.
+enter:	mvi	a,nsys
+	call	native
+	ora	a
+	rz
+	pop	h
+	push	d
+	lxi	d,leave
+	xchg
+	xthl
+	xchg
+	pchl
+
+; The application PC is already on its stack. Enter XIDLE in system
+; code and restore the application's code segment when it is scheduled.
+preempt: push	psw
+	mvi	a,nsys
+	call	native
+	pop	psw
+	call	slicept
+leave:	push	psw
+	mvi	a,napp
+	call	native
+	pop	psw
+	ret
 	end

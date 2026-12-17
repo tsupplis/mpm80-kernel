@@ -6,7 +6,7 @@ The kernel and all 31 MP/M commands build from source. The distribution includes
 ## Synopsis
 
 - MP/M-80 runs in the V20/V30's 8080 mode and requires at least 256 KiB of RAM.
-- Each of the two application banks has a 48.4K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
+- Each of the two application banks has a 52.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
 - Disk A contains all 31 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
@@ -43,9 +43,9 @@ Copyright (C) 1981, Digital Research
 MP/M II Version (2.0)
 BDOS Version (3.0)
 Machine (8080)
-XBDOS Entry (0xE09C)
-TPA Limit (0xC2FD)
-TPA Size (48.4K)
+XBDOS Entry (0xDCC5)
+TPA Limit (0xD1FD)
+TPA Size (52.2K)
 0A>
 ```
 
@@ -223,7 +223,7 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | 320 KiB floppy | A, B | `cpm86-320` after converting to logical track order |
 | 720 KiB floppy | A, B | `cpm86-720` with LibDsk |
 | 1440 KiB floppy | A, B | `cpm86-1440` with LibDsk |
-| Hard disk | Up to two, following the floppies | Existing Digital Research type DBh partitions. Untested under MP/M. |
+| Hard disk | Up to two, following the floppies | Existing Digital Research type DBh partitions. Read tests cover two simulated drives in PCE. |
 
 - For host access with cpmtools, use the supplied `diskdefs`. For 320 KiB images, run `tools/pack_floppy_order.py` with `untwist` before editing and `twist` afterwards.
 - All three floppy pairs have booted under PCE and passed `DIR B:`. The automated write tests use 320 KiB images.
@@ -237,19 +237,24 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 
 ### Memory map
 
-MP/M runs in bank zero. Two application banks each provide a private
-memory area below `C300h`. The table shows what a program sees in its bank.
+MP/M runs in bank zero. Each application bank has private memory below
+`D200h`. The table shows what a program sees in its bank.
 
 | 8080 address range | Contents |
 | --- | --- |
 | `0000h–00FFh` | Base page |
-| `0100h–C2FCh` | Transient program area |
-| `C2FDh–C2FFh` | Jump to XBDOS |
-| `C300h–F7FFh` | Common system memory, including XIOS at `C300h` and XDOS at `C700h` |
+| `0100h–D1FCh` | Transient program area |
+| `D1FDh–D1FFh` | Jump to XBDOS |
+| `D200h–E5FFh` | Common portion of XDOS |
+| `E600h–F1FFh` | Resident BDOS |
+| `F200h–F4FFh` | Resident portions of ABORT, SCHED and MPMSTAT |
+| `F500h–F7FFh` | XIOS, TMP descriptors, system-call stacks and SYSDAT |
 | `F800h–FFFFh` | Resident BIOS, disk structures and buffers |
 
-Each TPA contains **49,661 bytes**. `VER80` truncates the size to one decimal
-place and reports `48.4K`.
+Each TPA contains **53,501 bytes**. `VER80` truncates the size to one decimal
+place and reports `52.2K`. Bank zero also uses `C400h–D1FFh` for XDOS.
+The CPU can fetch kernel instructions there while the application keeps
+its own data at the same offsets. See [bank switching and timings](BANKS.md).
 
 ### Building from source
 

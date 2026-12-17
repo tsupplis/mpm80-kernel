@@ -10,6 +10,8 @@
 	jmp	warmvec
 	jmp	isuser
 	jmp	resolve
+	jmp	fixed
+	jmp	systemcode
 
 bank	dw	0
 rootseg dw	0
@@ -60,27 +62,17 @@ banksel:
 	rep	movsw
 	jmps	resume
 
-; For the verified layout copy 7424 bytes out of 15616.
-; Skip XIOS (C3), XDOS code (C8-E0), BDOS console code
-; (EF-F3) and the XIOS jump table (F5). The C7 page includes the
-; process stacks overlaid on INIT. E1 contains the banked XDOS buffer.
+; DS and ES name the outgoing and incoming banks. The table stays in CS.
+; Each entry holds a guest offset and a word count for the verified image.
 refresh:
-	mov	si,dualbas+100h	; resident process pages through XDOS stacks
+	xor	bx,bx
+span:	mov	si,ranges[bx]
 	mov	di,si
-	mov	cx,(xdbase-dualbas)/2
+	mov	cx,ranges+2[bx]
 	rep	movsw
-	mov	si,xbuf
-	mov	di,si
-	mov	cx,(concod-xbuf)/2
-	rep	movsw
-	mov	si,bdwork
-	mov	di,si
-	mov	cx,(xiostb-bdwork)/2
-	rep	movsw
-	mov	si,tmpdat
-	mov	di,si
-	mov	cx,(0ffffh-tmpdat+1)/2
-	rep	movsw
+	add	bx,4
+	cmp	bx,spanlen
+	jb	span
 resume:
 	push	cs
 	pop	ds
@@ -93,6 +85,15 @@ invalid:
 	ret
 
 active:	mov	es,bank
+	ret
+
+systemcode:
+	mov	ax,rootseg
+	ret
+
+; SELDSK has accepted a fixed disk. Either drive's allocation vector can
+; remain visible via BDOS 27 even when a floppy is subsequently selected.
+fixed:	mov	dskwords,(biosini-dskstart)/2
 	ret
 
 ; IRQ0 supplies interrupted CS in AX. Preserve all registers, including DS.
@@ -150,5 +151,25 @@ nextvec:
 	dec	bx
 	jnz	nextvec
 	ret
+
+; Round odd endpoints out for MOVSW. The two user stacks overlay INIT.
+; Include queue buffers even where the RSP file ends before its workspace.
+ranges	dw	0d270h,40/2		; STKTBL slots 1 and 2
+	dw	0dd96h,1482/2		; MXProc through CLI workspace
+	dw	0e42ah,464/2		; after CLI constants to XDOS vectors
+	dw	0e614h,236/2		; BDOS entry stack above the jump table
+	dw	0e734h,54/2		; MXDisk and MXList
+	dw	0e7aeh,4/2		; breakpoint jump operand
+	dw	0ea6ch,72/2		; BDOS state, FCB and short DMA
+	dw	0eb18h,10/2		; multi-record I/O
+	dw	0f15eh,82/2		; console state
+	dw	0f200h,140/2		; ABORT
+	dw	0f300h,150/2		; SCHED
+	dw	0f400h,80/2		; MPMSTAT
+	dw	tmpdat,(biobase-tmpdat)/2
+dskstart equ	biobase+90h
+	dw	dskstart		; DPH, directory, checksums, floppy ALVs and DPBs
+dskwords dw	752/2			; 4078 bytes total, 5102 after fixed SELDSK
+spanlen	equ	offset $ - offset ranges
 
 	end

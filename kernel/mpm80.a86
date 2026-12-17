@@ -114,6 +114,10 @@ trap:	sti
 	jbe	record
 	cmp	al,nputy
 	je	putyield
+	cmp	al,nsys
+	je	syscode
+	cmp	al,napp
+	je	appcode
 reject:	mov	al,1
 done:	pop	di
 	pop	si
@@ -145,12 +149,29 @@ record:	call	dskdma
 	jmps	done
 
 ; At SP are DI SI DX CX BX BP ES DS, then CALLN's IP CS FLAGS.
-; A bank change resumes with both guest segments switched.
+; SELMEM selects data and the 8080 stack. XDOS keeps executing from
+; bank zero even when its instruction address is in the private TPA.
 select:	call	bkpick
 	jc	reject
 	mov	bp,sp
 	mov	14[bp],ax	; DS
-	mov	18[bp],ax	; CS
+	jmps	done
+
+; Only an outer application call needs the return gate. Nested calls
+; from the kernel can have a user DS while CS already names bank zero.
+syscode:
+	mov	bp,sp
+	call	bkcode
+	cmp	ax,18[bp]
+	mov	18[bp],ax
+	mov	al,0
+	je	done
+	inc	al
+	jmps	done
+appcode:
+	mov	bp,sp
+	mov	ax,14[bp]
+	mov	18[bp],ax
 	jmps	done
 
 ; Only the CBIOS tail call offers a RET that XIDLE can replace.
@@ -162,10 +183,14 @@ putyield:
 	mov	bp,sp
 	test	word ptr 20[bp],0200h
 	jz	done
-	mov	ax,18[bp]
+	mov	ax,14[bp]
 	call	bkuser
 	jc	done
-	mov	word ptr 16[bp],slicept
+	mov	dx,slicept
+	cmp	ax,18[bp]
+	jne	yield
+	mov	dx,usrslic
+yield:	mov	16[bp],dx
 	and	word ptr 20[bp],0fdffh
-	jmps	done
+	jmp	done
 	end
