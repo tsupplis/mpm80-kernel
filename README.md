@@ -1,17 +1,17 @@
 # MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30
 
-This port boots Digital Research MP/M II directly on an IBM PC or XT
-with a NEC V20 or V30. The kernel and all 28 commands build from source.
-
-[Build and test](BUILD.md) · [Patch notes](patch.md)
+This port boots Digital Research MP/M II directly on an IBM PC or XT.
+The kernel and all 28 commands build from source. The distribution includes three pairs of disk images.
 
 ## Synopsis
 
-- The processor runs MP/M in 8080 mode. The PC firmware and native drivers handle the console and disks.
-- The minimum memory requirement is 80 KiB. The supplied PCE configuration uses 128 KiB.
-- The initial port has one console and one unbanked user segment. `VER80` reports a 37.9K transient program area (TPA).
-- The Terminal Message Processor (TMP) starts at `0A>`. Use `USER` to change file areas and `CONSOLE` to display the console number.
-- The OS disk includes EDIX for full-screen editing, PIP for copying files and SUBMIT for batch jobs. All commands on both disks are page-relocatable `.PRL` files.
+- MP/M-80 runs in the V20/V30's 8080 mode and requires at least 80 KiB of RAM. The supplied PCE configuration uses 128 KiB.
+- The default build has one console and a 37.9K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>`.
+- The experimental dual build uses 256 KiB of RAM and gives each of two application banks a 48.2K TPA. Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles.
+- `USER` selects a file area. `CONSOLE` identifies the current session. In the dual build, you can leave EDIX open on one console and run another program on the other.
+- All 28 commands on the OS and development disks are page-relocatable `.PRL` files. The dual build also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
+
+[Build from source and run regression tests](BUILD.md) · [MP/M II patch notes](patch.md)
 
 ## Distribution and visual boot
 
@@ -21,29 +21,21 @@ with a NEC V20 or V30. The kernel and all 28 commands build from source.
 | 720 KiB | `mpm80-720.img` | `mpm80-720-dev.img` |
 | 1440 KiB | `mpm80-1440.img` | `mpm80-1440-dev.img` |
 
-For PCE, place the ROMs listed in `media/mpm80.cfg` in `media/rom/`
-or set `PCE_ROM_DIR` to their directory. The ROMs are kept out of Git.
-From the source directory, build the disks and start PCE with the 320 KiB pair.
-
-```sh
-make
-./media/mpm80 320
-```
-
-Use `720` or `1440` to select another pair. The launcher reads
-`media/mpm80.cfg` and mounts both images for writing. Keep a copy of
-any disk you want to preserve.
-
-`make images` also copies the six images to the project root.
-`make dist` packages them in `disks.zip`. From the extracted archive,
-set `PCE_ROM_DIR` to the directory containing the PC/XT and VGA ROMs
-and run `./mpm80 320`. The archive omits the ROMs.
+- Put the PCE IBM PC/XT and VGA ROMs in `media/rom/` or set `PCE_ROM_DIR`. The ROMs listed in `media/mpm80.cfg` are kept out of Git and the archive.
+- Run `make` and then `./media/mpm80 320` from the repository root. Use `720` or `1440` for the other images. The launcher reads `media/mpm80.cfg` and mounts both disks for writing.
+- `make images` copies all six single-console images to the project root. `make dist` also creates `disks.zip`.
+- From the extracted archive, set `PCE_ROM_DIR` and run `./mpm80 320`.
+- At the prompt, try `VER80`, `DIR B:` or `CONSOLE`.
 
 ## Boot
 
-The boot track loads **`CPM.SYS`**. On the MP/M disk, that file is a
-byte-for-byte copy of `kernel/mpm.sys`. The filename lets the original PC
-loader start MP/M directly. Keep a single copy in user 0 on drive A.
+Work on a copy of the OS disk. The loader searches users 0–15, so keep a single `CPM.SYS` in user 0.
+The disk build installs the chosen MP/M kernel under that name for the original PC loader.
+
+| Boot mode | Copy as `CPM.SYS` | Start in PCE from the source tree |
+| --- | --- | --- |
+| Single console (default) | `kernel/mpm.sys` | `make test` |
+| Two consoles (experimental) | `kernel/dual.sys` | `make test-dual` |
 
 The following session was captured on the 320 KiB image under PCE.
 
@@ -83,21 +75,17 @@ editing, save with Ctrl-S, quit EDIX with Ctrl-Q and run `USER` at the prompt.
 
 ## Experimental dual consoles
 
-From the source tree, run `make test-dual` to boot a separate 320 KiB
-image with 256 KiB of PC RAM. Use the top-row digits to switch
-consoles. **Ctrl+Alt+1** selects console 0 and **Ctrl+Alt+2** selects
-console 1. The bottom row identifies the console. The prompts
-start at `0A>` and `1A>` respectively.
+Run `make test-dual` to boot `media/mpm80-dual.img` with the 320 KiB development disk.
+Use the top-row digits to switch consoles. Line 25 shows the active console.
+
+| Keys | Console | Initial prompt |
+| --- | --- | --- |
+| Ctrl+Alt+1 | 0 | `0A>` |
+| Ctrl+Alt+2 | 1 | `1A>` |
 
 Leave an edit open on console 0 and switch to console 1. Run `USER 0`
 to use `VER80` or open a different file with EDIX. Ctrl+Alt+1 returns to the
 first editor with the unsaved changes intact.
-
-Each application bank has a 48.2K TPA. The PC timer lets MP/M switch
-between CPU-bound programs in the two user banks. On each eligible tick,
-XIOS checks for a console switch and enters the MP/M dispatcher. Native
-calls and system code run to their usual scheduling points. Applications
-that disable interrupts can still monopolize the CPU.
 
 ### Inspecting and stopping programs
 
@@ -135,66 +123,98 @@ TOD and SCHED use `MM/DD/YY`. Years `80`–`99` mean 1980–1999 and
 scheduler and drives the clock and XDOS delays. The default disk set
 stays single-console.
 
+## Command-line editing
+
+The TMP and programs using BDOS function 10 share the MP/M line editor.
+
+| Action | Keys |
+| --- | --- |
+| Delete previous character | Backspace or Ctrl-H |
+| Erase the current input line | Ctrl-X |
+| Discard the line and start on the next row | Ctrl-U |
+| Retype line | Ctrl-R |
+| Continue on next row | Ctrl-E |
+
+Press Return to submit a command. At 100 characters the TMP submits it automatically.
+EDIX reads the keyboard directly and has its own editing keys.
+
 ## Tools
 
-### OS disk (A)
-
-| Command | Function |
-| --- | --- |
-| `DIR` or `DIR B:` | List files in the current user area on the selected drive |
-| `USER [n]` | Display or change the current user area |
-| `CONSOLE` | Display the console number |
-| `PIP COPY.TXT=SEED.TXT` | Copy a file |
-| `SUBMIT BATCH` | Run the commands in `BATCH.SUB` |
-| `STAT` | Display disk and file status |
-| `VER80` | Show the MP/M and BDOS versions, processor mode, XBDOS entry and TPA |
-| `EDIX filename` | Edit a text file. Ctrl-F finds text, Ctrl-S saves and Ctrl-Q quits. |
-
+The TMP passes commands to the MP/M command line interpreter (CLI).
 `DIR`, `USER`, `CONSOLE`, `PIP` and `SUBMIT` have the system attribute
 in user 0 so they remain available from other user areas. A plain `DIR`
-on a fresh disk lists `CPM.SYS`, `STAT.PRL`, `VER80.PRL` and `EDIX.PRL`,
+on a fresh OS disk lists `CPM.SYS`, `STAT.PRL`, `VER80.PRL` and `EDIX.PRL`,
 then reports `System Files Exist`.
 
-### Development disk (B)
-
-| Group | Commands |
+| OS disk (A) | Function |
 | --- | --- |
-| Development | `ASM80`, `DUMP`, `ED`, `PRLCOM`, `RDT` |
-| Files and directories | `ERA`, `ERAQ`, `REN`, `SDIR`, `SET`, `SHOW`, `TYPE` |
-| System and processes | `ABORT`, `DSKRESET`, `MPMSTAT`, `SCHED`, `TOD` |
-| Printing | `PRINTER`, `SPOOL`, `STOPSPLR` |
+| `CONSOLE` | Display the console number |
+| `DIR` or `DIR B:` | List files in the current user area on the selected drive |
+| [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
+| `PIP COPY.TXT=SEED.TXT` | Copy a file |
+| `STAT` | Disk and file status |
+| `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
+| `USER [n]` | Display or select a user area from 0 to 15 |
+| `VER80` | MP/M and BDOS versions, CPU mode, XBDOS address and TPA size |
 
-These 20 commands are supplied for evaluation. All build and pass their
-checksum checks. Some require hardware or resident processes that the
-initial system does not provide. The optional resident processes in `kernel/rsp/` are built and checked separately.
+- EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
+- Ctrl-F opens the EDIX search prompt. Ctrl-S toggles case matching there.
+
+From `0A>`, prefix development commands with `B:`, as in `B:SHOW SPACE:`.
+In the dual build, `MPMSTAT` and `ABORT` also work directly at the prompt.
+
+| Development disk (B) | Function |
+| --- | --- |
+| `ABORT name [console]` | Stop a process on the specified console or the current one |
+| `ASM80` | Assemble 8080 source into Intel HEX |
+| `DSKRESET [drives]` | Reset the selected drives, or all drives if omitted |
+| `DUMP filename` | Display a hexadecimal dump of a file |
+| `ED filename` | Line editor |
+| `ERA filespec` | Erase matching files |
+| `ERAQ filespec` | Ask for confirmation before erasing each matching file |
+| `MPMSTAT` | Show processes, queues, console assignments and memory allocation |
+| `PRINTER [n]` | Display or select the logical printer number |
+| `PRLCOM name` | Convert a `.PRL` file to a `.COM` file |
+| `RDT` | MP/M debugger for 8080 programs |
+| `REN NEW.TXT=OLD.TXT` | Rename a file |
+| `SCHED MM/DD/YY HH:MM command` | Schedule a command for a specified date and time (dual build) |
+| `SDIR` | List directory entries with sorting and selection options |
+| `SET` | Set file attributes, protection and directory labels |
+| `SHOW` | Display drive characteristics, users, labels or free space |
+| `SPOOL filename` | Send a file to the print spooler |
+| `STOPSPLR [console]` | Stop the spooler on the specified console or the current one |
+| `TOD [P]` | Display the date and time once or continuously. Use `TOD MM/DD/YY HH:MM:SS` to set the clock. |
+| `TYPE filename` | Display a text file |
+
+- The development commands are supplied for evaluation. Both builds lack physical printer output. Only the dual build advances the clock and runs the resident scheduler.
+- Command sources are in `commands/`. Each command has its own Makefile, sources and bindings. The resident process sources are in `kernel/rsp/`.
 
 ## Disk support
 
-The supplied configuration uses two floppy drives. All three image pairs
-have booted under PCE and passed `DIR B:`. The automated write tests use
-the 320 KiB image.
+| Media | Drives | Access |
+| --- | --- | --- |
+| 320 KiB floppy | A, B | `cpm86-320` after converting to logical track order |
+| 720 KiB floppy | A, B | `cpm86-720` with LibDsk |
+| 1440 KiB floppy | A, B | `cpm86-1440` with LibDsk |
+| Hard disk | Up to two, following the floppies | Existing Digital Research type DBh partitions. Untested under MP/M. |
 
-For host access with cpmtools, use the supplied `diskdefs`. Convert
-320 KiB images to logical track order with `tools/pack_floppy_order.py`
-before editing, then convert them back to physical order. LibDsk handles
-the 720 and 1440 KiB images directly.
-
-The PC hard disk driver supports mounting existing Digital Research
-type DBh partitions. Hard disk operation under MP/M remains untested.
+- For host access with cpmtools, use the supplied `diskdefs`. For 320 KiB images, run `tools/pack_floppy_order.py` with `untwist` before editing and `twist` afterwards.
+- All three floppy pairs have booted under PCE and passed `DIR B:`. The automated write tests use 320 KiB images.
 
 ## IBM PC and V20 adaptation
 
-The PC loader enters the native kernel at `0051:2500h`. The kernel installs
-MP/M and the resident BIOS in the highest 64 KiB of conventional memory,
-then switches the processor to 8080 mode and enters XDOS.
+- The PC loader enters the native kernel (`kernel/mpm80.a86`) at `0051:2500h`. The kernel installs MP/M and the resident BIOS in the highest 64 KiB of conventional memory, switches the V20/V30 to 8080 mode and enters XDOS.
+- The 8080 BIOS (`kernel/v20bios.asm`) calls native PC disk and console services. The native routines run outside the 64 KiB 8080 address space.
+- The VT52 console reserves 24 lines for applications. Line 25 shows `MP/M-80 II V2.0` and, in the dual build, the active console number.
+- The single-console build uses blocking keyboard input. In the dual build, the PC timer lets MP/M switch between CPU-bound programs. Native calls and system code run to their usual scheduling points. Applications that disable interrupts can still monopolize the CPU.
+
+### Why the default build reports 37.9K
 
 | 8080 address range | Contents |
 | --- | --- |
 | `0000h–98FFh` | User segment, including the base page and the XBDOS jump |
 | `9900h–F7FFh` | MP/M II, including XIOS at `C500h` and XDOS at `C600h` |
 | `F800h–FFFFh` | Resident BIOS, disk structures and buffers |
-
-### Why the default build reports 37.9K
 
 The 8080 sees a single 64 KiB address space. GENSYS allocates 23.75 KiB to
 MP/M, including 11.75 KiB for BDOS and 9 KiB for XDOS. The resident BIOS
@@ -205,27 +225,20 @@ jump to XBDOS starts at `98FDh`. The space between them is **38,909 bytes**,
 three bytes short of 38 KiB. `VER80` truncates the result to one decimal
 place. Adding PC RAM alone leaves this unbanked layout unchanged.
 
-### Console and disk services
+### Building from source
 
-The native disk and video routines run outside the 8080 address space.
-The VT52 console reserves 24 lines for applications. Line 25 displays
-`MP/M-80 II V2.0`. The single-console build uses blocking keyboard
-input. Only the dual build enables timer-based preemption.
-
-## Building from source
-
-The kernel Makefile builds GENSYS, the BDOS and XDOS modules, TMP, XIOS
-and the native PC code. GENSYS writes an intermediate system image to
-`kernel/obj/mpm/mpm.sys`. Only `kernel/mpm.sys` includes the PC loader's
-CMD header. The memory map is in `kernel/obj/mpm/gensys.log`.
-
-The MP/M II sources come from the Digital Research source kit. Each
-directory under `commands/` contains its own Makefile, sources and bindings.
-The build uses local copies of the PC drivers and installed development tools.
+The kernel Makefile builds GENSYS, BDOS, XDOS, TMP, XIOS and the native PC code.
+The default build creates `kernel/obj/mpm/mpm.sys` as an intermediate image.
+Use `kernel/mpm.sys` for booting. It includes the PC loader's CMD header.
+The memory map is in `kernel/obj/mpm/gensys.log`.
 
 Run `make check` to verify the boot stages, commands and optional resident
 modules. The PCE tests boot disposable 320 KiB images, check user areas and
 VER80, save a file with EDIX, then verify PIP and SUBMIT copies after shutdown.
+
+The MP/M II sources come from the Digital Research source kit. The build uses
+local copies of the PC drivers and installed development tools. See
+[BUILD.md](BUILD.md) for prerequisites, `make check` and `make check-dual`.
 
 ## Companion projects
 
@@ -233,7 +246,7 @@ VER80, save a file with EDIX, then verify PIP and SUBMIT copies after shutdown.
 |---------|-------------|
 | [cpm86-kernel](https://github.com/tsupplis/cpm86-kernel)     | CP/M-86 1.1 distribution rebuilt from patched and reconstituted sources |
 | [cpm80-kernel](https://github.com/tsupplis/cpm80-kernel)     | CP/M-80 2.2 distribution for v20 rebuilt from patched and reconstituted sources |
-| [mpm80-kernel](https://github.com/tsupplis/mpm80-kernel)     | MP/M-80 II 2.2 distribution for v20 rebuilt from patched and reconstituted sources |
+| [mpm80-kernel](https://github.com/tsupplis/mpm80-kernel)     | MP/M-80 II 2.0 distribution for v20 rebuilt from patched and reconstituted sources |
 | [ccpm86-kernel](https://github.com/tsupplis/ccpm86-kernel)         | CCP/M-86 3.1 distribution rebuilt from patched and reconstituted sources |
 | [cdos41-kernel](https://github.com/tsupplis/cdos41-kernel)         | Concurrent DOS 4.1 distribution rebuilt from patched and reconstituted sources |
 | [cpm86-speedstart](https://github.com/tsupplis/cpm86-speedstart)     | CP/M-86 speedstart example and reconstituted sources |
