@@ -1,0 +1,37 @@
+# IBM PC floppy geometries for the MP/M images.
+# Only 320K needs conversion between logical and physical track order.
+
+diskdef cpm86-320
+  seclen 512
+  tracks 80
+  sectrk 8
+  blocksize 2048
+  maxdir 64
+  skew 1
+  boottrk 1
+  os 2.2
+end
+
+diskdef cpm86-720
+  libdsk:format ibm720
+  seclen 512
+  tracks 160
+  sectrk 9
+  blocksize 2048
+  maxdir 256
+  skew 1
+  boottrk 2
+  os 2.2
+end
+
+diskdef cpm86-1440
+  libdsk:format ibm1440
+  seclen 512
+  tracks 160
+  sectrk 18
+  blocksize 4096
+  maxdir 256
+  skew 1
+  boottrk 2
+  os 2.2
+end

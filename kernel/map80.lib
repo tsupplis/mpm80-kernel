@@ -1,0 +1,5 @@
+; XIOS calls the resident CBIOS in the top 2 KiB of the 8080 bank.
+biobase equ 0f800h
+; Dual-console XIOS and its XIDLE vector, also the IRQ0 return.
+dualbas equ 0c200h
+slicept equ dualbas+48h

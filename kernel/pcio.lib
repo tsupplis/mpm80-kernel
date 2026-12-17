@@ -1,0 +1,18 @@
+; Fixed native BIOS entries in the absolute CP/M-86 CMD code group.
+; Jump slots are three bytes wide. DS=CS on entry; callers save guest
+; registers. The 8080 code sees only its standard BIOS interface.
+mpm	equ	1		; Select the native disk and console interfaces.
+hdorg	equ	1c00h
+vidorg	equ	2dc0h
+	org	hdorg
+hdmount:
+	org	hdorg+3
+hdchs:
+	org	vidorg
+vidinit:
+	org	vidorg+3
+vidput:
+	org	vidorg+6
+vidstat:
+	org	vidorg+9
+vidkey:

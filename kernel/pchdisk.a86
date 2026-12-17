@@ -1,0 +1,523 @@
+; PCHDISK -- mount an existing Digital Research type-DBh hard partition.
+; Layout and remap arithmetic come from PCBIOEXP.A86, CHKCPMPAR and
+; CALC_PHYSEC_HDD. HDMAINT uses independent physical I/O before mount.
+;
+; DS=CS for all public entries. Mount takes DL=80h/81h and ES:DI
+; pointing at the selected drive's 15-byte 8080 DPB. Return AL=1 on
+; success or 0 if absent/unsupported. Keep one native label resident;
+; the caller reselects the drive before using it. BDOS owns a separate
+; allocation vector for each disk. Translate takes AX=BDOS track and
+; CX=128-byte record on that track. Return ROM CX/DX CHS or CF on error.
+	cseg
+	include pcio.lib
+	org	hdorg
+	jmp	mount
+	jmp	translate
+	if 1-mpm
+	org	hdorg+6
+	jmp	raw
+	org	hdorg+9
+; The installed floppy count determines the first fixed drive letter.
+countfd:
+	int	11h
+	test	al,1
+	jz	fdnone
+	mov	cl,6
+	shr	al,cl
+	and	al,3
+	inc	al
+	ret
+fdnone:	xor	al,al
+	ret
+	endif
+
+; Byte offsets in HDMAINT's little-endian 512-byte label.
+startc	equ	33
+ncyl	equ	35
+heads	equ	37
+spt	equ	38
+recsiz	equ	40
+dpb	equ	41
+bshift	equ	43
+blmask	equ	44
+exmask	equ	45
+dsm	equ	46
+drm	equ	48
+dirbits	equ	50
+checks	equ	52
+offtrk	equ	54
+zonesz	equ	64
+nbad	equ	68
+lastz	equ	70
+badtab	equ	72
+
+; Only SELDSK publishes the candidate. A matching unit can reuse the
+; resident translation state. HDMAINT always enters inspect directly.
+mount:
+	cmp	dl,mounted
+	je	publish
+	push	es
+	push	di
+	call	inspect
+	or	al,al
+	jnz	mountfail
+	; Publish geometry, partition bounds and label as one snapshot.
+	push	cs
+	pop	es
+	mov	si,offset candidate
+	mov	di,offset mounted
+	mov	cx,statesize
+	cld
+	rep	movsb
+	and	word ptr labelbuf+checks,7fffh	; native fixed-media flag
+	pop	di
+	pop	es
+publish:
+	mov	si,offset labelbuf+dpb
+	mov	cx,15
+	cld
+	rep	movsb
+	mov	al,1
+	ret
+mountfail:
+	pop	di
+	pop	es
+	xor	al,al
+	ret
+
+; DL = physical unit. Return AL=0 if a fresh MBR and label pass all
+; mount checks, AL=1 otherwise. Only candidate storage is modified.
+inspect:
+	mov	candidate,dl
+	; Ask the ROM for actual CHS. Using a different geometry to interpret
+	; the MBR LBA boundaries would invalidate the write bounds below.
+	mov	ah,8
+	int	13h
+	jc	reject1
+	inc	dh
+	mov	newheads,dh
+	and	cl,3fh
+	mov	newspt,cl
+	mov	dl,candidate
+	xor	dh,dh
+	mov	cx,1
+	call	readone
+	jc	reject1
+	cmp	word ptr rawbuf+510,0aa55h
+	jne	reject1
+	mov	bx,offset rawbuf+446
+	mov	cx,4
+mbrloop:
+	cmp	byte ptr 4[bx],0dbh
+	je	partition
+	add	bx,16
+	loop	mbrloop
+reject1:
+	jmp	reject
+partition:
+	mov	ax,8[bx]
+	mov	dx,10[bx]
+	mov	newpartlo,ax
+	mov	newparthi,dx
+	add	ax,12[bx]
+	adc	dx,14[bx]
+	jc	reject1
+	mov	newendlo,ax
+	mov	newendhi,dx
+	mov	cx,2[bx]
+	mov	al,cl
+	and	al,0c0h
+	rol	al,1
+	rol	al,1
+	mov	ah,al
+	mov	al,ch
+	mov	newfirstc,ax
+	; CP/M-86 leaves the MBR in cylinder zero, head zero, sector 1.
+	; Its partition starts at CHS 0/0/2 and has one boot copy.
+	or	ax,ax
+	jnz	labelchs
+	cmp	word ptr 1[bx],0200h
+	jne	reject1
+labelchs:
+	and	cl,0c0h
+	or	cl,4		; DR label at head zero, sector four
+	mov	dl,candidate
+	xor	dh,dh
+	call	readone
+	jc	reject1
+	xor	ax,ax
+	mov	si,offset rawbuf
+	mov	cx,256
+checksum:
+	add	ax,[si]
+	add	si,2
+	loop	checksum
+	or	ax,ax
+	jnz	reject1
+	mov	ax,newfirstc
+	cmp	ax,word ptr rawbuf+startc
+	jne	reject1
+	mov	al,newheads
+	cmp	al,byte ptr rawbuf+heads
+	jne	badlabel
+	mov	al,newspt
+	cmp	al,byte ptr rawbuf+spt
+	jne	badlabel
+	cmp	byte ptr rawbuf+recsiz,4
+	jne	badlabel
+	xor	ah,ah
+	shl	ax,1
+	shl	ax,1
+	cmp	ax,word ptr rawbuf+dpb
+	jne	badlabel
+
+	; The label describes whole cylinders. Compare both LBA boundaries
+	; as 32-bit values, including partitions starting above sector 65535.
+	mov	al,newheads
+	mul	byte ptr newspt
+	mov	bx,ax
+	mov	ax,newfirstc
+	mul	bx
+	cmp	newfirstc,0
+	jne	startlba
+	inc	ax		; exclude LBA zero, retain the whole-cylinder end
+startlba:
+	cmp	ax,newpartlo
+	jne	badlabel
+	cmp	dx,newparthi
+	jne	badlabel
+	mov	ax,word ptr rawbuf+ncyl
+	cmp	ax,2
+	jb	badlabel
+	add	ax,newfirstc
+	jc	badlabel
+	mul	bx
+	cmp	ax,newendlo
+	jne	badlabel
+	cmp	dx,newendhi
+	je	capacity
+badlabel:
+	jmp	reject
+capacity:
+	; OFF counts absolute physical tracks up to the first data cylinder.
+	; BDOS carries a 24-bit record; translate checks it in 32 bits.
+	; Each local ALV has room for 4096 blocks of up to 8 KiB.
+	mov	ax,newfirstc
+	inc	ax
+	mov	bl,newheads
+	xor	bh,bh
+	mul	bx
+	or	dx,dx
+	jnz	badlabel
+	cmp	ax,word ptr rawbuf+offtrk
+	jne	badlabel
+	mov	ax,word ptr rawbuf+dsm
+	cmp	ax,4095
+	ja	badlabel
+	mov	cl,byte ptr rawbuf+bshift
+	cmp	cl,4
+	jb	badlabel
+	cmp	cl,6
+	ja	badlabel
+	mov	bx,1
+	shl	bx,cl
+	dec	bx
+	cmp	bl,byte ptr rawbuf+blmask
+	jne	badlabel
+	; EXM for 16 narrow allocation entries or eight wide entries.
+	; HDMAINT, like CDOS, uses EXM=1 (four wide entries) for 8 KiB.
+	mov	dl,bl
+	shr	dl,1
+	shr	dl,1
+	shr	dl,1
+	cmp	ax,256
+	jb	extmask
+	shr	dl,1
+	cmp	cl,6
+	jne	extmask
+	cmp	byte ptr rawbuf+exmask,1
+	je	exmok
+extmask:
+	cmp	dl,byte ptr rawbuf+exmask
+	jne	reject2
+exmok:	inc	bx
+	inc	ax
+	mul	bx
+	sub	ax,1
+	sbb	dx,0
+	mov	newmaxlo,ax
+	mov	newmaxhi,dx
+	call	dirvalid
+	jc	reject2
+	test	word ptr rawbuf+checks,7fffh
+	jnz	reject2
+	cmp	word ptr rawbuf+zonesz,16
+	jne	reject2
+	cmp	word ptr rawbuf+nbad,220
+	ja	reject2
+	mov	ax,word ptr rawbuf+lastz
+	cmp	ax,word ptr rawbuf+nbad
+	jb	reject2
+	sub	ax,word ptr rawbuf+nbad
+	mov	bx,newmaxlo
+	mov	dx,newmaxhi
+	mov	cx,4
+zones:	shr	dx,1
+	rcr	bx,1
+	loop	zones
+	cmp	bx,ax
+	ja	reject2
+	xor	al,al
+	ret
+reject2:
+reject:	mov	al,1
+	ret
+
+; Each 128-byte record holds four directory entries. The highest directory
+; block must fit the medium and the 16-bit AL0/AL1 bitmap. Block zero is
+; the high bit of AL0. Additional reserved blocks on valid labels are OK.
+dirvalid:
+	mov	ax,word ptr rawbuf+drm
+	cmp	ax,2047
+	ja	baddir
+	mov	cl,byte ptr rawbuf+bshift
+	add	cl,2
+	shr	ax,cl
+	cmp	ax,word ptr rawbuf+dsm
+	ja	baddir
+	cmp	ax,16
+	jae	baddir
+	mov	cx,ax
+	inc	cx
+	mov	ax,word ptr rawbuf+dirbits
+	xchg	al,ah
+dirbit:	shl	ax,1
+	jnc	baddir
+	loop	dirbit
+	clc
+	ret
+baddir:	stc
+	ret
+
+; Read MBR/label with a bounded retry. The resident buffer is in the
+; low-memory group and fits within one physical 64 KiB DMA page.
+readone:
+	mov	si,3
+readtry:
+	push	cs
+	pop	es
+	mov	bx,offset rawbuf
+	push	cx
+	push	dx
+	mov	ax,0201h
+	int	13h
+	pop	dx
+	pop	cx
+	jnc	readend
+	dec	si
+	jnz	readtry
+	stc
+readend:ret
+
+; Form a data-relative record, translate its 16-record zone through the
+; bad-zone list, then add the absolute data-track offset from the DPB.
+; Partition bounds are checked on every transfer, including remapped I/O.
+; Large volumes exceed 65535 records, so the record is formed in DX:AX.
+translate:
+	cmp	cx,word ptr labelbuf+dpb
+	jae	badrec
+	sub	ax,word ptr labelbuf+offtrk
+	jb	badrec
+	mul	word ptr labelbuf+dpb
+	add	ax,cx
+	adc	dx,0
+	cmp	dx,maxhi
+	jb	recordok
+	ja	badrec
+	cmp	ax,maxlo
+	jbe	recordok
+badrec:	stc
+	ret
+recordok:
+	mov	bx,ax
+	and	bx,15
+	mov	cx,4
+zone:	shr	dx,1
+	rcr	ax,1
+	loop	zone
+	mov	cx,word ptr labelbuf+nbad
+	jcxz	mapped
+	mov	si,offset labelbuf+badtab
+	mov	di,word ptr labelbuf+lastz
+badzone:
+	cmp	ax,[si]
+	je	remap
+	add	si,2
+	dec	di
+	loop	badzone
+	jmps	mapped
+remap:	mov	ax,di
+mapped:
+	; Zone = four 512-byte sectors. Check before narrowing to 16 bits.
+	cmp	ax,3fffh
+	ja	outside
+	shl	ax,1
+	shl	ax,1
+	shr	bx,1
+	shr	bx,1
+	add	bx,ax
+	mov	ax,word ptr labelbuf+offtrk
+	xor	ch,ch
+	mov	cl,nspt
+	mul	cx
+	add	ax,bx
+	adc	dx,0
+	cmp	dx,parthi
+	jb	outside
+	ja	endbound
+	cmp	ax,partlo
+	jb	outside
+endbound:
+	cmp	dx,endhi
+	ja	outside
+	jb	pack
+	cmp	ax,endlo
+	jae	outside
+pack:	cmp	dx,cx
+	jae	outside
+	div	cx
+	inc	dx
+	mov	bx,dx
+	xor	dx,dx
+	mov	cl,nheads
+	div	cx
+	cmp	ax,1023
+	ja	outside
+	mov	dh,dl
+	mov	dl,mounted
+	mov	ch,al
+	ror	ah,1
+	ror	ah,1
+	or	bl,ah
+	mov	cl,bl
+	clc
+	ret
+outside:stc
+	ret
+
+	if 1-mpm
+; DF32 HDMAINT extension. AH is the boot unit, ES:BX the guest buffer.
+; 70h returns D1h on floppy boot, D2h on fixed boot. 71h deposits ROM
+; CL,CH,DH (maximum CHS) in the buffer. 72h/73h read/write one 512-byte
+; sector with ROM CX,DX. 74h checks the on-disk volume, using only DL.
+; No logical disk or current DMA is required.
+raw:
+	cmp	al,40h
+	jne	hdprobe
+	jmp	countfd
+hdprobe:
+	cmp	al,70h
+	jne	rawunit
+	mov	al,0d1h
+	test	ah,80h
+	jz	rawret
+	inc	al
+rawret:	ret
+rawunit:
+	cmp	dl,80h
+	jb	rawbad
+	cmp	dl,81h
+	ja	rawbad
+	cmp	al,74h
+	jne	rawbuffer
+	jmp	inspect
+rawbuffer:
+	cmp	bx,0fe00h
+	ja	rawbad
+	cmp	al,71h
+	jne	rawio
+	push	es
+	push	bx
+	mov	ah,8
+	int	13h
+	pop	bx
+	pop	es
+	jc	rawbad
+	mov	es:[bx],cx
+	mov	es:2[bx],dh
+	xor	al,al
+	ret
+rawbad:	mov	al,1
+	ret
+rawio:	cmp	al,72h
+	je	rawread
+	cmp	al,73h
+	jne	rawbad
+	test	ah,80h		; repartition only after booting from floppy
+	jnz	rawbad
+	mov	mounted,0	; a subsequent login must reread the label
+	push	ds
+	push	es
+	pop	ds
+	push	cs
+	pop	es
+	mov	si,bx
+	mov	di,offset rawbuf
+	push	cx
+	mov	cx,256
+	cld
+	rep	movsw
+	pop	cx
+	pop	ds
+	mov	bx,offset rawbuf
+	mov	ax,0301h
+	int	13h
+	jc	rawbad
+	xor	al,al
+	ret
+rawread:
+	push	es
+	push	bx
+	push	cs
+	pop	es
+	mov	bx,offset rawbuf
+	mov	ax,0201h
+	int	13h
+	pop	di
+	pop	es
+	jc	rawbad
+	mov	si,offset rawbuf
+	mov	cx,256
+	cld
+	rep	movsw
+	xor	al,al
+	ret
+	endif
+
+; Matching layouts allow one copy on successful mount. Raw services and
+; inspection share the scratch sector, never the active translation label.
+mounted	db	0
+nheads	db	0
+nspt	db	0
+firstc	dw	0
+partlo	dw	0
+parthi	dw	0
+endlo	dw	0
+endhi	dw	0
+maxlo	dw	0
+maxhi	dw	0
+labelbuf rb	512
+statesize equ	offset $ - offset mounted
+
+candidate db	0
+newheads db	0
+newspt	db	0
+newfirstc dw	0
+newpartlo dw	0
+newparthi dw	0
+newendlo dw	0
+newendhi dw	0
+newmaxlo dw	0
+newmaxhi dw	0
+rawbuf	rb	512
+	end

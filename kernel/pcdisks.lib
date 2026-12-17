@@ -1,0 +1,119 @@
+;	DISKS 6
+;	ORG FD160
+	org	FD160
+;	DISKDEF 0,0,31,,1024,156,64,64,1
+;
+;	 1248:	128 Byte Record Capacity
+;	  156:	Kilobyte Drive  Capacity
+;	   64:	32 Byte Directory Entries
+;	   64:	Checked Directory Entries
+;	  128:	Records / Extent
+;	    8:	Records / Block
+;	   32:	Sectors / Track
+;	    1:	Reserved  Tracks
+;
+dpb0	equ	offset $	;Disk Parameter Block
+	dw	32		;Sectors Per Track
+	db	3		;Block Shift
+	db	7		;Block Mask
+	db	0		;Extnt Mask
+	dw	155		;Disk Size - 1
+	dw	63		;Directory Max
+	db	192		;Alloc0
+	db	0		;Alloc1
+	dw	16		;Check Size
+	dw	1		;Offset
+;	ORG FD320
+	org	FD320
+;	DISKDEF 1,0,31,,2048,158,64,64,1
+;
+;	 2528:	128 Byte Record Capacity
+;	  316:	Kilobyte Drive  Capacity
+;	   64:	32 Byte Directory Entries
+;	   64:	Checked Directory Entries
+;	  256:	Records / Extent
+;	   16:	Records / Block
+;	   32:	Sectors / Track
+;	    1:	Reserved  Tracks
+;
+dpb1	equ	offset $	;Disk Parameter Block
+	dw	32		;Sectors Per Track
+	db	4		;Block Shift
+	db	15		;Block Mask
+	db	1		;Extnt Mask
+	dw	157		;Disk Size - 1
+	dw	63		;Directory Max
+	db	128		;Alloc0
+	db	0		;Alloc1
+	dw	16		;Check Size
+	dw	1		;Offset
+;	ORG FDTABLES
+	org	FDTABLES
+;	DISKDEF 2,0,35,,2048,355,256,256,2
+;
+;	 5680:	128 Byte Record Capacity
+;	  710:	Kilobyte Drive  Capacity
+;	  256:	32 Byte Directory Entries
+;	  256:	Checked Directory Entries
+;	  128:	Records / Extent
+;	   16:	Records / Block
+;	   36:	Sectors / Track
+;	    2:	Reserved  Tracks
+;
+dpb2	equ	offset $	;Disk Parameter Block
+	dw	36		;Sectors Per Track
+	db	4		;Block Shift
+	db	15		;Block Mask
+	db	0		;Extnt Mask
+	dw	354		;Disk Size - 1
+	dw	255		;Directory Max
+	db	240		;Alloc0
+	db	0		;Alloc1
+	dw	64		;Check Size
+	dw	2		;Offset
+;	DISKDEF 3,0,71,,4096,355,256,256,2
+;
+;	11360:	128 Byte Record Capacity
+;	 1420:	Kilobyte Drive  Capacity
+;	  256:	32 Byte Directory Entries
+;	  256:	Checked Directory Entries
+;	  256:	Records / Extent
+;	   32:	Records / Block
+;	   72:	Sectors / Track
+;	    2:	Reserved  Tracks
+;
+dpb3	equ	offset $	;Disk Parameter Block
+	dw	72		;Sectors Per Track
+	db	5		;Block Shift
+	db	31		;Block Mask
+	db	1		;Extnt Mask
+	dw	354		;Disk Size - 1
+	dw	255		;Directory Max
+	db	192		;Alloc0
+	db	0		;Alloc1
+	dw	64		;Check Size
+	dw	2		;Offset
+;	DISKDEF 5,0,59,,4096,296,256,256,2
+;
+;	 9472:	128 Byte Record Capacity
+;	 1184:	Kilobyte Drive  Capacity
+;	  256:	32 Byte Directory Entries
+;	  256:	Checked Directory Entries
+;	  256:	Records / Extent
+;	   32:	Records / Block
+;	   60:	Sectors / Track
+;	    2:	Reserved  Tracks
+;
+dpb5	equ	offset $	;Disk Parameter Block
+	dw	60		;Sectors Per Track
+	db	5		;Block Shift
+	db	31		;Block Mask
+	db	1		;Extnt Mask
+	dw	295		;Disk Size - 1
+	dw	255		;Directory Max
+	db	192		;Alloc0
+	db	0		;Alloc1
+	dw	64		;Check Size
+	dw	2		;Offset
+;	ENDEF
+

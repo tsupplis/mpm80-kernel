@@ -1,0 +1,2 @@
+; Default build. The separate obj/dual assembly enables two banked consoles.
+dual equ 0

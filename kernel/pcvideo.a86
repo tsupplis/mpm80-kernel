@@ -1,0 +1,1280 @@
+; PCVIDEO -- IBM CP/M-86 VT52 console for CP/M-80 and MP/M-80.
+; Adapted from PCBIOEXP.A86 (Digital Research). BIOS calls are synchronous;
+; this kernel has no background status clock or CP/M-86 device-vector API.
+; CONOUT retains parser state between characters. Screen coordinates are
+; zero based. Rows 0..23 scroll; only status routines write row 24.
+; Public entries (pcio.lib): initialize, output CL, poll/read keyboard in AL.
+	cseg
+	include pcio.lib
+	if mpm
+	include profile.lib
+	endif
+	if 1-mpm
+dual	equ	0
+	endif
+	org	vidorg
+	jmp	initvideo
+	if 1-dual
+	jmp	VIDOUT
+	jmp	KEYSTAT
+	endif
+	if dual
+	jmp	multiout
+	jmp	multist
+	endif
+	jmp	KEYIN
+	if 1-mpm
+	jmp	linekey
+	jmp	linecheck
+	jmp	linehide
+	jmp	lineshow
+	jmp	setuser
+	endif
+BS	equ	8
+LF	equ	10
+CR	equ	13
+BEL	equ	7
+esc	equ	27
+TRUE	equ	0ffh
+FALSE	equ	0
+ERASE_ATTR equ	7fh
+VIDOUT:
+	if 1-mpm
+	call	refreshuser
+	endif
+	jmp	word ptr STATE
+initvideo:
+	mov	ah,0fh
+	int	10h
+	cmp	al,3
+	je	boottext
+	cmp	al,7
+	je	boottext
+	mov	cl,3		; Other ROM modes need an 80-column text page.
+	call	VSETMODE1
+	jmps	bootsign
+
+; Continue at the loader's cursor, preserving the boot messages.
+boottext:
+	mov	CRTMOD,al
+	mov	CRTCOL,ah
+	xor	ax,ax
+	mov	ah,5		; The loader uses BIOS page zero.
+	int	10h
+	call	getshape
+	call	SETCURSOR
+	call	VBOSON
+bootsign:
+	if 1-mpm
+	mov	si,offset signon
+signchar:
+	lodsb
+	or	al,al
+	jz	signend
+	mov	cl,al
+	call	VIDNORM
+	jmps	signchar
+signend:
+	endif
+	if dual
+; The XT ROM queues identical words for Alt+digit and Ctrl+Alt+digit.
+; Let the ROM handle IRQ1 and tag the two console shortcuts before the
+; modifier releases arrive. Screen switching stays in the XIOS poll path.
+	pushf
+	cli
+	xor	ax,ax
+	mov	es,ax
+	mov	ax,es:word ptr .24h
+	mov	romkey,ax
+	mov	ax,es:word ptr .26h
+	mov	romseg,ax
+	mov	es:word ptr .24h,offset keyirq
+	mov	es:word ptr .26h,cs
+	popf
+; Reserve the inactive screen and its private VT52 context above the
+; floppy track buffer, after the temporary boot payload has been copied.
+shadow	equ	0800h
+	mov	ax,shadow
+	mov	es,ax
+	xor	di,di
+	mov	ax,0720h
+	mov	cx,2000
+	rep	stosw
+	mov	si,offset PFKTABLE
+	mov	cx,offset vidend-offset PFKTABLE
+	rep	movsb
+	call	backctx
+	mov	number,'1'
+	mov	CURSOR,0
+	call	statusrow
+	call	backctx
+	endif
+	ret
+
+	if dual
+; DH selects the VT52 context. Only an explicit keyboard selection
+; exchanges the visible page with the inactive console's text buffer.
+multiout:
+	cmp	dh,active
+	je	multifg
+	push	cx
+	call	backctx
+	pop	cx
+	call	VIDOUT
+	jmp	backctx
+multifg:
+	jmp	VIDOUT
+
+romkey	dw	0
+romseg	dw	0
+keyirq:
+	push	ax
+	push	bx
+	push	ds
+	mov	ax,40h
+	mov	ds,ax
+	mov	bx,word ptr .1ch	; previous BIOS keyboard buffer tail
+	pushf
+	callf	dword ptr romkey
+	cli
+	cmp	bx,word ptr .1ch
+	je	keydone		; no new entry
+	mov	al,byte ptr .17h
+	and	al,0ch		; Ctrl and Alt
+	cmp	al,0ch
+	jne	keydone
+	cmp	word ptr [bx],7800h	; top-row 1
+	je	tagkey
+	cmp	word ptr [bx],7900h	; top-row 2
+	jne	keydone
+tagkey:	mov	byte ptr [bx],0ffh
+keydone:
+	pop	ds
+	pop	bx
+	pop	ax
+	iret
+
+; Only the tagged words 78FFh and 79FFh select a console. Preserve
+; ordering with ordinary input by consuming them at the queue head.
+isswitch:
+	cmp	ax,78ffh
+	je	istag
+	cmp	ax,79ffh
+istag:	ret
+multist:
+	push	dx
+	mov	ah,1
+	int	16h
+	jz	nomove
+	call	isswitch
+	jne	nomove
+	xor	ah,ah
+	int	16h
+	sub	ah,78h
+	cmp	ah,active
+	je	nomove
+	call	exchange
+nomove:	pop	dx
+	cmp	dh,active
+	je	KEYSTAT
+	xor	al,al
+	ret
+	endif
+KEYSTAT:
+	if 1-mpm
+	call	refreshuser
+	endif
+	push	si
+	mov	si,word ptr KEYPTR	; pointer into PFK buffer
+	mov	al,[si]			; peek at next byte
+	pop	si
+	test	al,al			; zero = buffer empty
+	jnz	KEYSTAT1		; non-zero: character ready
+
+	mov	ah,01h			; int 16h: peek keyboard buffer
+	int	16h			; PC ROM BIOS Keyboard Service
+	mov	al,0			; assume not ready
+	jz	KEYSTAT2		; zf set = no key waiting
+KEYSTAT1:
+	mov	al,0FFh			; character available
+KEYSTAT2:
+	ret
+
+;----------------------------------------
+; KEYIN — read one character from the keyboard
+; Out: AL = ASCII character
+
+; Drains the PFK expansion buffer first.  If the buffer is
+; Empty, reads the ROM BIOS keyboard and checks whether the
+; Scan code maps to a programmable function key string.
+	if 1-mpm
+; These entries are used only during a buffered read. Report the physical
+; cursor column and carry set when no-wrap or a partial escape needs BDOS.
+linecheck:
+	mov	al,byte ptr CURSOR
+	test	WRAPFLAG,TRUE
+	jz	lineold
+	cmp	word ptr STATE,offset VIDNORM
+	jne	lineold
+	clc
+	ret
+lineold:
+	stc
+	ret
+
+linehide:
+	mov	ax,CURCUR
+	mov	edshape,ax
+	mov	cx,CURLOFF
+	jmps	lineshape
+lineshow:
+	mov	cx,edshape
+lineshape:
+	; Keep editor state across the ROM cursor call.
+	push	bx
+	push	si
+	push	bp
+	push	es
+	call	VSETCUR1
+	pop	es
+	pop	bp
+	pop	si
+	pop	bx
+	ret
+linekey:
+	mov	edkeys,1
+	call	KEYIN
+	mov	edkeys,0
+	ret
+edkeys	db	0
+edshape	dw	0
+	endif
+
+KEYIN:
+	if 1-mpm
+	call	refreshuser
+	endif
+	push	si
+
+KEYIN1:
+	mov	si,word ptr KEYPTR	; pointer into PFK buffer
+	lodsb				; fetch next byte
+	test	al,al			; 0 = buffer exhausted
+	jz	KEYIN3			; go read keyboard
+	mov	word ptr KEYPTR,si	; advance buffer pointer
+KEYIN2:
+	pop	si
+	ret
+
+KEYIN3:
+	if dual
+; An unassigned scan code can exhaust the queue. Return zero to XIOS
+; to poll again instead of blocking the other console in the ROM.
+	mov	ah,1
+	int	16h
+	jz	recheck
+	call	isswitch	; a skipped scan may have exposed a switch
+	jnz	keyavail
+recheck:
+	xor	al,al
+	jmps	KEYIN2
+keyavail:
+	endif
+	sub	ah,ah			; int 16h: read key
+	int	16h			; PC ROM BIOS Keyboard Service
+	and	al,7Fh			; strip high bit
+	jnz	KEYIN2			; printable ASCII: return it
+
+	if 1-mpm
+; Translate navigation only during line editing. Other extended keys still
+; expand through the user's PFK table. A zero translation consumes Down.
+	cmp	edkeys,0
+	je	rawscan
+	mov	dl,ah
+	push	si
+	mov	si,offset editscan
+edscan:
+	lodsw
+	or	al,al
+	jz	edmiss
+	cmp	al,dl
+	je	edmatch
+	jmps	edscan
+edmatch:
+	mov	al,ah
+	pop	si
+	or	al,al
+	jz	KEYIN1
+	jmp	KEYIN2
+edmiss:
+	pop	si
+	mov	ah,dl
+rawscan:
+	endif
+; Scan code only (AL=0, AH=scan code) — check PFK table
+
+	push	cx
+	push	di
+	push	es
+	push	ds
+	pop	es
+	mov	al,ah			; scan code to look up
+	call	GETPFK			; find PFK entry; AX -> string, CX = length
+	jc	KEYIN4			; carry set: not a PFK, ignore
+
+	mov	si,ax			; SI -> PFK string in table
+	mov	di,offset KEYBUF	; DI -> key expansion buffer
+	mov	word ptr KEYPTR,di	; reset buffer pointer to start
+	rep	movsb			; copy PFK string into buffer
+KEYIN4:
+	pop	es
+	pop	di
+	pop	cx
+	jmp	KEYIN1			; re-enter: drain the buffer
+
+;----------------------------------------
+; GETPFK — look up a scan code in the PFK table
+; In:  AL = keyboard scan code
+; Out: AX = offset of matching PFK string
+; CX = length of string (20 bytes per entry)
+; Carry set if scan code not found in table
+
+GETPFK:
+	mov	di,cs
+	mov	es,di
+	mov	di,offset PFKSCAN	; -> scan code lookup table
+	mov	cx,20			; 20 entries
+	repne	scasb			; search for matching code
+	stc				; preset carry (not found)
+	jnz	GETPFK2			; jump if no match
+
+	mov	ax,20
+	mul	cl			; CX remaining -> entry index
+	add	ax,offset PFKTABLE	; compute offset of PFK string
+	mov	cx,20			; each PFK entry is 20 bytes
+GETPFK2:
+	ret
+
+VIDNORM:
+	mov	al,cl
+VIDNORM1:
+	mov	dx,word ptr CURSOR	; current cursor position (DH=row, DL=col)
+
+	cmp	al,BS
+	jz	VIDBS			; Back space
+	cmp	al,LF
+	jz	VIDLF			; Line feed
+	cmp	al,CR
+	jz	VIDCR			; Carriage return
+
+	cmp	al,esc
+	jz	VIDESC			; Escape
+	cmp	al,BEL
+	jz	VIDBEL			; Beep
+
+; Printable ascii characters fall through
+
+VIDASCII:
+	mov	ah,09h			; int 10h: write char+attr at cursor
+	mov	bh,0			; Page 0
+	mov	cx,1			; One copy of char
+	mov	bl,byte ptr ATTRIB	; Attribute
+	call	VIDCOM			; Issue int 10h
+
+	inc	dl			; Next column
+	cmp	dl,byte ptr CRTCOL	; Past right edge?
+	jb	SETCURSOR		; If not, skip
+
+; Test for end of line wrap around
+
+	test	byte ptr WRAPFLAG,TRUE
+	jz	VIDRETURN		; If no wrap, done
+
+	call	VIDCR			; Else, do a return
+					; Fall into a line feed
+
+; Video line feed
+
+VIDLF:
+	inc	dh			; Next line
+	cmp	dh,18h			; At bottom of page?
+	jb	SETCURSOR		; If not, skip
+
+	mov	ax,0601h		; Scroll one line
+	sub	cx,cx			; Upper left corner
+	jmp	VDASLIN2		; Do it
+
+; Video carriage return
+
+VIDCR:
+	mov	dl,0			; First column
+
+SETCURSOR:
+	mov	word ptr CURSOR,dx	; Update our copy
+	mov	ah,2			; Set cursor code
+	mov	bh,0			; Page 0
+	call	VIDCOM
+	ret
+
+; Video Backspace
+
+VIDBS:
+	dec	dl			; Back one column
+	jns	SETCURSOR		; If pos, no prob
+
+	test	byte ptr WRAPFLAG,TRUE	; If no wrap around
+	jz	VIDRETURN		; Then forget it
+
+	dec	dh			; If top row,
+	js	VIDRETURN		; Then forget it
+	mov	dl,byte ptr CRTCOL	; Else wrap around
+	dec	dl
+	jmps	SETCURSOR
+
+VIDBEL:
+	mov	ax,0e07h
+	xor	bh,bh
+	int	10h
+	ret
+
+; Video escape - set up state vector
+
+VIDESC:
+	mov	word ptr STATE,offset VIDESC1
+
+VIDRETURN:
+	ret
+
+; Character after escape comes here
+
+VIDESC1:
+	call	VPCOMP			; Clear the state incase
+DISPATCH:
+	mov	dx,word ptr CURSOR	; Setup the cursor
+	push	di
+	push	es
+	mov	di,cs
+	mov	es,di
+	mov	di,offset ESCTBL	; Point to search table
+	mov	al,cl
+	mov	cx,0029h
+	repne	scasb			; Search ESC char table
+	pop	es
+	pop	di
+	jz	DISPATCH1		; Found
+	jmp	VIDASCII		; No, must be printable
+DISPATCH1:
+	mov	bx,offset ESCJMP	; Point to routine table
+	add	cx,cx
+	sub	bx,cx
+	jmp	word ptr [bx]		; Transfer to it
+
+; ESC H - home cursor
+
+VHOME:
+	sub	dx,dx			; 0,0 = Top left
+SETCUR:
+	jmp	SETCURSOR		; For local short
+
+; ESC E - erase screen and home cursor
+
+VEOSALL:
+	call	VHOME			; Get to top left
+	sub	cx,cx
+	mov	dh,17h
+	mov	dl,byte ptr CRTCOL
+	dec	dl
+	jmp	VEOLEND1		; Erase to end of screen
+
+; ESC A - cursor up
+
+VUP:
+	dec	dh			; Row = row - 1
+	jns	SETCUR			; If pos, set cursor
+	ret				; Else forget it
+
+; ESC B - cursor down
+
+VDOWN:
+	inc	dh			; Row = row + 1
+	cmp	dh,18h			; Too far ?
+	jb	SETCUR			; If not, set cursor
+	ret				; Else ignore
+
+; ESC C - cursor forward (right)
+
+VFORW:
+	inc	dl			; Col = col + 1
+	cmp	dl,byte ptr CRTCOL	; Too far ?
+	jb	SETCUR			; If not, set cursor
+	ret				; Else ignore
+
+; ESC D - cursor back (left)
+
+VBACK:
+	dec	dl			; Col = col - 1
+	jns	SETCUR			; Not to far, set cursor
+	ret				; Else ignore
+
+; ESC I - cursor up (scroll at top)
+
+VUPSAT:
+	test	dh,dh			; Top of screen ?
+	jnz	VUP			; No, cursor up
+	jmp	VIASLIN			; Yes, insert line and scroll down
+
+; ESC j - save cursor position
+
+VSAVCUR:
+	mov	word ptr SAVECURSOR,dx	; Stash it
+	ret
+
+; ESC k - restore (saved) cursor position
+
+VRSTCUR:
+	mov	dx,word ptr SAVECURSOR	; Get it back
+	jmp	SETCUR			; and set it
+
+; ESC Y - set cursor position
+
+VSETCUR:
+	mov	word ptr STATE,offset VSET1
+	ret				; Look for next char
+
+; ESC Y part 1 - set cursor row
+
+VSET1:
+	sub	cl,20h			; Correct
+	jns	VSET1A			; Skip if positive
+	mov	cl,0			; Else top row
+VSET1A:
+	cmp	cl,18h
+	jb	VSET1B			; Skip if ok
+	mov	cl,17h			; Else page bottom
+VSET1B:
+	mov	byte ptr CURROW,cl	; Save cursor row
+	mov	word ptr STATE,offset VSET2
+	ret				; Ready for column
+
+; ESC Y part 2 - set cursor column
+
+VSET2:
+	sub	cl,20h			; Correct
+	jns	VSET2A			; Skip if positive
+	mov	cl,0			; Else first col
+VSET2A:
+	cmp	cl,byte ptr CRTCOL
+	jb	VSET2B			; Skip if ok
+	mov	cl,byte ptr CRTCOL	; Else last col
+	dec	cl
+VSET2B:
+	mov	dx,word ptr CURSOR	; Get the value
+	mov	dl,cl			; Update row
+	call	VPCOMP			; Reset state
+	jmp	SETCURSOR		; Move cursor now
+
+; ESC J - erase to end of screen (from cursor)
+
+VEOSEND:
+	push	dx			; Save cursor
+	call	VEOLEND			; Erase to end of line
+	pop	dx
+	cmp	dh,17h
+	jb	VEOSEND1
+	ret
+
+VEOSEND1:
+	inc	dh
+	mov	ch,dh
+	mov	cl,0
+	mov	dh,17h
+	mov	dl,byte ptr CRTCOL
+	dec	dl
+	jmps	VEOLEND1		; Erase to end of screen
+
+; ESC l - Erase current line (all characters)
+
+VECLIN:
+	mov	ch,dh
+	mov	cl,0
+	mov	dl,byte ptr CRTCOL
+	dec	dl
+	jmps	VEOLEND1		; Erase to end of line
+
+; ESC o - erase beginning of line to cursor
+
+VEOLBEG:
+	mov	ch,dh
+	mov	cl,0
+	dec	dl
+	jns	VEOLEND1		; Erase to end of screen
+	ret
+
+; ESC K - erase to end of line
+
+VEOLEND:
+	mov	cx,dx
+	mov	dl,byte ptr CRTCOL
+	dec	dl
+
+VEOLEND1:
+	mov	bh,byte ptr ATTRIB
+	and	bh,byte ptr ERASE_ATTR
+	mov	ax,0700h
+	jmp	VIDCOM
+
+; ESC L - insert line and scroll down
+
+VIASLIN:
+	mov	ax,0701h
+	jmps	VDASLIN1
+
+; ESC M - delete line and scroll up
+
+VDASLIN:
+	mov	ax,0601h
+
+VDASLIN1:
+	cmp	dh,17h
+	jz	VECLIN			; Erase current line (all characters)
+	mov	ch,dh
+	mov	cl,0
+
+VDASLIN2:
+	mov	dh,17h
+	mov	dl,byte ptr CRTCOL
+	dec	dl
+	mov	bh,byte ptr ATTRIB
+	and	bh,byte ptr ERASE_ATTR
+	jmp	VIDCOM
+
+; ESC N - delete character at cursor (moving other charcters to fill gap)
+
+VDELCHR:
+	mov	al,byte ptr CRTCOL
+	sub	al,dl
+	cbw
+	mov	di,ax
+	call	VSETCUR3
+	mov	dl,byte ptr CRTCOL
+	dec	dl
+	mov	si,0720h
+	mov	bh,0
+	mov	cx,0001h
+VDELCHR1:
+	mov	ah,02h
+	call	VIDCOM
+	mov	ah,08h
+	call	VIDCOM
+	xchg	ax,si
+	mov	bl,ah
+	mov	ah,09h
+	call	VIDCOM
+	dec	dl
+	dec	di
+	jnz	VDELCHR1
+	jmp	VRSTCPT			; Restore cursor posn and type
+
+VSETMODE:
+	mov	word ptr STATE,offset VSETMODE1
+	ret				; Get next char
+
+; ESC a (mode) - set video mode
+
+VSETMODE1:
+	if dual
+	; A background reset clears its own terminal. The video adapter
+	; and its mode belong to the visible console.
+	cmp	hidden,0
+	je	setadapt
+	mov	cx,CURLON
+	mov	CURCUR,cx
+	jmps	resetvt
+setadapt:
+	endif
+	mov	al,cl
+	and	al,7
+	mov	CRTMOD,al
+	xor	ah,ah
+	int	10h
+	mov	ah,0fh
+	int	10h
+	mov	CRTCOL,ah
+	call	getshape
+resetvt:
+	call	VEOSALL
+	call	VBOSON
+	jmp	VPCOMP
+; Snapshot the hardware cursor for ESC m/n. DX returns its position.
+getshape:
+	mov	ah,3
+	xor	bh,bh
+	int	10h
+	mov	CURLON,cx
+	mov	CURCUR,cx
+	or	ch,20h
+	mov	CURLOFF,cx
+	ret
+; ESC b - set foreground colour
+
+VFRGND:
+	mov	word ptr STATE,offset VFRGND1
+	ret				; Get next char
+
+; ESC b (colour) - set foreground colour
+
+VFRGND1:
+	mov	al,cl
+	mov	ah,byte ptr ATTRIB
+	jmps	VFGBG			; Common routine
+
+; ESC c - set background colour
+
+VBKGND:
+	mov	word ptr STATE,offset VBKGND1
+	ret				; Get next char
+
+; ESC c (colour) - set background colour
+
+VBKGND1:
+	mov	ah,cl
+	mov	cl,04h
+	rol	ah,cl			; Move to MSB's
+	mov	al,byte ptr ATTRIB
+
+VFGBG:
+	and	al,0Fh			; LSB's only
+	and	ah,0F0h			; MSB's only
+	or	al,ah			; Mash 'em
+	mov	byte ptr ATTRIB,al
+	jmp	VPCOMP			; Reset state
+
+; ESC d/e/f/g/h carry two CP/M-86 device-mask bytes. Consume the full
+; sequence on this single-console BIOS, so neither byte reaches the screen.
+VNEWCONI:
+VNEWCONO:
+VNEWAUXI:
+VNEWAUXO:
+VNEWLST:
+	mov	STATE,offset skipnext
+	ret
+skipnext:
+	mov	STATE,offset VPCOMP
+	ret
+; ESC m - turn cursor on
+
+VCURON:
+	mov	cx,word ptr CURLON	; Normal lines (on)
+	jmps	VSETCUR1
+
+; ESC n - turn cursor off
+
+VCUROFF:
+	mov	cx,word ptr CURLOFF	; Cursor lines (off)
+
+VSETCUR1:
+	mov	word ptr CURCUR,cx	; Save current cursor type
+VSETCUR2:
+	mov	ah,1			; Set cursor type
+	jmp	VIDCOM			; Do it
+
+VSETCUR3:
+	mov	cx,word ptr CURLOFF
+	jmps	VSETCUR2
+
+; Restore cursor position and type
+
+VRSTCPT:
+	mov	dx,word ptr CURSOR
+	call	SETCURSOR
+	mov	cx,word ptr CURCUR	; Current (in use) cursor type
+	jmps	VSETCUR2
+
+; ESC p - reverse video on
+
+VREVON:
+	and	byte ptr ATTRIB,0F8h	; Black foreground
+	or	byte ptr ATTRIB,070h	; White background
+	ret
+
+; ESC q - reverse video off
+
+VREVOFF:
+	and	byte ptr ATTRIB,8Fh
+	or	byte ptr ATTRIB,07h
+	ret
+
+; ESC s - turn blinking text on
+
+VBLINKON:
+	or	byte ptr ATTRIB,80h
+	ret
+
+; ESC t - turn blinking text off
+
+VBLINKOFF:
+	and	byte ptr ATTRIB,7Fh
+	ret
+
+; ESC r - turn high intensity text on
+
+VINTON:
+	mov	al,0Eh
+	jmps	VINTCHG
+
+; ESC u - turn high intensity text off
+
+VINTOFF:
+	mov	al,07h
+
+VINTCHG:
+	and	byte ptr ATTRIB,0F0h
+	or	byte ptr ATTRIB,al
+	ret
+
+; ESC v - text wrap at end of line
+
+VWRAP:
+	mov	byte ptr WRAPFLAG,TRUE
+	ret
+
+; ESC w - no text wrap at end of line
+
+VNOWRAP:
+	mov	byte ptr WRAPFLAG,0
+	ret
+
+; ESC x  - set MONO80 mode
+
+VMON80:
+	mov	cl,03h
+	jmp	VSETMODE1
+
+; ESC y - set COL80 mode
+
+VCOL80:
+	mov	cl,07h
+	jmp	VSETMODE1
+
+; ESC / - perform int 10h function 0Bh
+
+VSETPAL:
+	mov	word ptr STATE,offset VSETPAL1
+	ret				; Ready for next char
+
+VSETPAL1:
+	mov	byte ptr VSETPALBH,cl	; Save BH value
+	mov	word ptr STATE,offset VSETPAL2
+	ret
+
+VSETPAL2:
+	mov	bl,cl			; Get BL value
+	mov	bh,byte ptr VSETPALBH	; and BH value
+	and	bx,7F7Fh
+	mov	ah,0Bh
+	call	VIDCOM
+	jmp	VPCOMP			; Reset state and return
+
+; ESC : - set programmable function keys
+
+VPFK:
+	mov	word ptr STATE,offset EPFK1
+	ret				; Ready for key code
+
+; Get key scan code
+
+EPFK1:
+	call	VPCOMP			; Reset state (default)
+	push	di
+	push	es
+	mov	al,cl
+	call	GETPFK			; AX -> pfk entry
+	jc	EPFK1A			; C set if illegal
+
+	mov	word ptr EPFKPTR,ax	; Save pointer
+	mov	byte ptr EPFKCOUNT,cl	; Save char count
+	mov	word ptr STATE,offset EPFK2
+EPFK1A:
+	pop	es
+	pop	di
+	ret
+
+; Get the string
+
+EPFK2:
+	mov	bx,word ptr EPFKPTR	; Point to entry
+	mov	byte ptr [bx],cl	; Store char
+
+	dec	byte ptr EPFKCOUNT
+	jz	EPFK2A			; Skip if failed
+
+	test	cl,cl			; Or if char = 0
+	jz	EPFK2A
+
+	inc	bx			; Bump the pointer for next time
+	mov	word ptr EPFKPTR,bx
+	ret				; Keep vidstate
+
+; Process complete
+
+EPFK2A:
+	jmps	VPCOMP			; Reset state to normalcy
+
+VBOSON:
+	mov	bosflag,0ffh
+	jmps	statusrow
+VBOSOFF:
+	mov	bosflag,0
+statusrow:
+	; ROM scroll/clear and write-with-attribute keep the application cursor
+	; independent from the persistent bright-yellow-on-black status text.
+	mov	ax,0600h
+	mov	bh,07h
+	mov	cx,1800h
+	mov	dh,18h
+	mov	dl,CRTCOL
+	dec	dl
+	if dual
+	call	VIDCOM
+	endif
+	if 1-dual
+	int	10h
+	endif
+	cmp	bosflag,0
+	je	rowdone
+	mov	si,offset title80
+	mov	dx,1800h
+rowchar:
+	lodsb
+	or	al,al
+	jz	rowdone
+	push	ax
+	mov	ah,2
+	xor	bh,bh
+	if dual
+	call	VIDCOM
+	endif
+	if 1-dual
+	int	10h
+	endif
+	pop	ax
+	mov	bx,000eh
+	mov	cx,1
+	mov	ah,9
+	if dual
+	call	VIDCOM
+	endif
+	if 1-dual
+	int	10h
+	endif
+	inc	dl
+	jmps	rowchar
+rowdone:
+	mov	dx,CURSOR
+	jmp	SETCURSOR
+VIDCOM:
+	if dual
+	cmp	hidden,0
+	je	romvid
+	jmp	backvid
+romvid:
+	endif
+	int	10h
+	ret
+VPCOMP:
+	mov	word ptr STATE,offset VIDNORM
+	ret				; To normalacy
+
+	if 1-mpm
+; Apply only the latest user on console activity. Temporary user changes
+; during program lookup must not flash on the status row.
+setuser:
+	mov	curuser,cl
+	ret
+refreshuser:
+	mov	al,curuser
+	cmp	al,lastuser
+	je	userdone
+	mov	lastuser,al
+	aam			; AH = decimal tens, AL = units
+	add	al,'0'
+	or	ah,ah
+	jz	userstore
+	add	ah,'0'
+	xchg	al,ah
+userstore:
+	mov	word ptr digits80,ax
+	cmp	bosflag,0
+	je	userdone
+	push	bx
+	push	cx
+	push	dx
+	push	si
+	call	statusrow
+	pop	si
+	pop	dx
+	pop	cx
+	pop	bx
+userdone:
+	ret
+
+editscan db 4bh,1,4dh,6,47h,80h,4fh,81h,48h,17h,50h,0,53h,7,0,0
+	endif
+PFKSCAN	db	'SRQPOMKIHGDCBA@?>=<;'
+
+PFKTABLE	db	'DIR A:',CR,0,'............'	; F1
+	db	'DIR B:',CR,0,'............'	; F2
+	db	'STAT',CR,0,'..............'	; F3
+	db	'STAT ',0,'..............'	; F4
+	db	'STAT A:*.*',CR,0,'........'	; F5
+	db	'STAT B:*.*',CR,0,'........'	; F6
+	db	'ASSIGN',CR,0,'............'	; F7
+	db	'CONFIG',CR,0,'............'	; F8
+	db	'DSKMAINT',CR,0,'..........'	; F9
+	db	'FUNCTION',CR,0,'..........'	; F10
+	db	esc,'H',0,'.................'	; home
+	db	esc,'A',0,'.................'	; up arrow
+	db	esc,'I',0,'.................'	; page up
+	db	esc,'D',0,'.................'	; cursor left
+	db	esc,'C',0,'.................'	; cursor right
+	db	1Ah,0,'..................'	; end
+	db	esc,'B',0,'.................'	; cursor down
+	db	0Ah,0,'..................'	; page down
+	db	esc,'L',0,'.................'	; insert
+	db	7Fh,0,'..................'	; delete
+
+STATE		dw	offset VIDNORM	; Current state
+
+CURCOL		db	0		; Cursor column
+CURROW		db	0		; Cursor row
+CURSOR		equ	word ptr CURCOL
+
+SAVECURSOR	dw	0		; For ESC codes
+
+ATTRIB		db	07h		; Default attribute
+WRAPFLAG	db	TRUE		; End of line wrap
+EPFKPTR		dw	0
+EPFKCOUNT	db	0
+VSETPALBH	db	0		; Set colour palet - BH value
+
+; Escape lookup table for IBM CP/M codes subset
+
+ESCTBL	db	'HABCDIjkYEJloKLMNabcdefghmnpqstruvwxy/:10'
+
+; Escape jump table for IBM CP/M codes subset
+
+	dw	offset VHOME		; ESC H - home cursor
+	dw	offset VUP		; ESC A - cursor up
+	dw	offset VDOWN		; ESC B - cursor down
+	dw	offset VFORW		; ESC C - cursor forward (right)
+	dw	offset VBACK		; ESC D - cursor back (left)
+	dw	offset VUPSAT		; ESC I - cursor up (scroll at top)
+	dw	offset VSAVCUR		; ESC j - save cursor position
+	dw	offset VRSTCUR		; ESC k - restore cursor position
+	dw	offset VSETCUR		; ESC Y - set cursor position
+	dw	offset VEOSALL		; ESC E - erase screen and home cursor
+	dw	offset VEOSEND		; ESC J - erase to end of screen
+	dw	offset VECLIN		; ESC l - erase current line
+	dw	offset VEOLBEG		; ESC o - erase beginning of line to cursor
+	dw	offset VEOLEND		; ESC K - erase to end of line
+	dw	offset VIASLIN		; ESC L - insert line and scroll down
+	dw	offset VDASLIN		; ESC M - delete line and scroll up
+	dw	offset VDELCHR		; ESC N - delete character at cursor
+	dw	offset VSETMODE		; ESC a - set video mode
+	dw	offset VFRGND		; ESC b - set foreground colour
+	dw	offset VBKGND		; ESC c - set background colour
+	dw	offset VNEWCONI		; ESC d - redirect console input
+	dw	offset VNEWCONO		; ESC e - redirect console output
+	dw	offset VNEWAUXI		; ESC f - redirect auxilary input
+	dw	offset VNEWAUXO		; ESC g - redirect auxilary output
+	dw	offset VNEWLST		; ESC h - redirect List outputput
+	dw	offset VCURON		; ESC m - turn cursor on
+	dw	offset VCUROFF		; ESC n - turn cursor off
+	dw	offset VREVON		; ESC p - reverse video on
+	dw	offset VREVOFF		; ESC q - reverse video off
+	dw	offset VBLINKON		; ESC s - turn blink text on
+	dw	offset VBLINKOFF	; ESC t - turn blink text off
+	dw	offset VINTON		; ESC r - turn high intensity text on
+	dw	offset VINTOFF		; ESC u - turn high intensity text off
+	dw	offset VWRAP		; ESC v - wrap around at line end
+	dw	offset VNOWRAP		; ESC w - no wrap at line end
+	dw	offset VMON80		; ESC x - set mono 80 mode
+	dw	offset VCOL80		; ESC y - set col 80 mode
+	dw	offset VSETPAL		; ESC / - set colour palet
+	dw	offset VPFK		; ESC : - set programmable function keys
+	dw	offset VBOSON		; ESC 1 - turn status line on
+ESCJMP	dw	offset VBOSOFF		; ESC 0 - turn off/clear status line
+
+
+; PFKSCAN maps ROM scan codes to bounded 20-byte expansions. KEYBUF
+; has a permanent trailing NUL even when an expansion fills all 20 bytes.
+KEYPTR	dw	offset KEYBUF
+KEYBUF	db	0
+	rb	20
+CRTMOD	db	3
+CRTCOL	db	80
+CURCUR	dw	0607h
+CURLON	dw	0607h
+CURLOFF	dw	2607h
+bosflag	db	0ffh
+	if 1-mpm
+curuser	db	0
+lastuser db	0
+title80	db	' CP/M-80 V2.2 U'
+digits80 db	'0',0,0
+signon	db	CR,LF,LF,'CP/M-80 for the IBM PC and IBM PC XT  Version 2.2'
+	db	CR,LF,'Copyright (C) 1976-1980, Digital Research',CR,LF,0
+	endif
+	if mpm-dual
+title80 db ' MP/M-80 II V2.0',0
+	endif
+	if dual
+title80 db ' MP/M-80 II V2.0  Console '
+number	db '0',0
+vidend	db 0
+active	db 0			; keyboard and display owner
+hidden	db 0			; VT52 currently drawing into RAM
+
+; Page zero is always the selected screen. Swap all text/attribute
+; pairs on selection and restore the incoming cursor position and shape.
+exchange:
+	cld
+	mov	ax,shadow
+	mov	es,ax
+	push	ds
+	mov	ax,0b800h
+	cmp	CRTMOD,7
+	jne	colorpage
+	mov	ax,0b000h
+colorpage:
+	mov	ds,ax
+	xor	si,si
+	xor	di,di
+	mov	cx,2000
+swapscr:
+	lodsw
+	xchg	ax,es:[di]
+	mov	-2[si],ax
+	inc	di
+	inc	di
+	loop	swapscr
+	pop	ds
+	xor	active,1
+	call	swapvt
+	jmp	VRSTCPT
+
+; Keep the parser, programmable keys and title together. ES continues
+; to address the inactive text buffer while VIDOUT runs.
+backctx:
+	xor	hidden,1
+swapvt:
+	mov	ax,shadow
+	mov	es,ax
+	mov	di,4000
+	mov	si,offset PFKTABLE
+	mov	cx,offset vidend-offset PFKTABLE
+swapctx:
+	lodsb
+	xchg	al,es:[di]
+	mov	-1[si],al
+	inc	di
+	loop	swapctx
+	ret
+
+; Off-screen equivalents of the text operations used by VIDCOM.
+; CURSOR and CURCUR already record cursor changes. Palette changes
+; must not reach the adapter. Both cell operations supply DX directly,
+; including the temporary positions used by ESC N and the status row.
+backvid:
+	cmp	ah,6
+	je	backrect
+	cmp	ah,7
+	je	backrect
+	cmp	ah,8
+	je	backread
+	cmp	ah,9
+	jne	backdone
+	push	di
+	call	cellpos
+	mov	ah,bl
+	mov	es:[di],ax
+	pop	di
+backdone:
+	ret
+backread:
+	push	di
+	call	cellpos
+	mov	ax,es:[di]
+	pop	di
+	ret
+
+; Convert row DH and column DL to a byte offset in the 80-column page.
+cellpos:
+	push	ax
+	mov	al,160
+	mul	dh
+	mov	di,ax
+	mov	al,dl
+	xor	ah,ah
+	add	di,ax
+	add	di,ax
+	pop	ax
+	ret
+
+; CX and DX bound the inclusive rectangle. Erases cover a partial
+; line or whole rows. Insert/delete and line feed shift full rows by
+; one line and leave the status row untouched.
+backrect:
+	push	ds
+	push	es
+	pop	ds
+	mov	bl,dh
+	sub	bl,ch			; number of rows after the first
+	sub	dl,cl
+	inc	dl			; width of the erase
+	xchg	dx,cx			; DX = upper left, CL = width
+	call	cellpos
+	xor	ch,ch
+	or	al,al
+	jz	clearrow
+	mov	dx,ax			; DH = scroll direction
+	mov	al,80
+	mul	bl
+	mov	cx,ax			; count of cells to move
+	cmp	dh,6
+	je	scrollup
+	; Copy from the bottom for an overlapping downward move.
+	push	di
+	add	di,ax
+	add	di,ax
+	sub	di,2
+	mov	si,di
+	add	di,160
+	std
+	rep	movsw
+	cld
+	pop	di			; clear the vacated top row
+	jmps	lastrow
+scrollup:
+	mov	si,di
+	add	si,160
+	rep	movsw			; DI now points at the vacated bottom row
+lastrow:
+	mov	cx,80
+	xor	bl,bl
+clearrow:
+	mov	ah,bh
+	mov	al,' '
+clearloop:
+	push	cx
+	push	di
+	rep	stosw
+	pop	di
+	pop	cx
+	add	di,160
+	dec	bl
+	jns	clearloop
+	pop	ds
+	ret
+	endif
+	end
