@@ -4,15 +4,14 @@ set -eu
 cd "$(dirname "$0")"
 size=${1:-320}
 case "$size" in
-    320|720|1440) cfg=mpm80.cfg; dev=$size ;;
-    dual) cfg=mpmdual.cfg; dev=320 ;;
-    *) echo "usage: $0 [320|720|1440|dual]" >&2; exit 2 ;;
+    320|720|1440) ;;
+    *) echo "usage: $0 [320|720|1440]" >&2; exit 2 ;;
 esac
-for image in "mpm80-$size.img" "mpm80-${dev}-dev.img"; do
+for image in "mpm80-$size.img" "mpm80-$size-dev.img"; do
     test -f "$image" || { echo "Missing $image. Build the selected disks first." >&2; exit 1; }
 done
-set -- -c "$cfg" -t sdl -g vga -r \
+set -- -c mpm80.cfg -t sdl -g vga -r \
     -I "disk { drive=0 type=\"auto\" file=\"mpm80-$size.img\" }" \
-    -I "disk { drive=1 type=\"auto\" file=\"mpm80-${dev}-dev.img\" }"
+    -I "disk { drive=1 type=\"auto\" file=\"mpm80-$size-dev.img\" }"
 if test -n "${PCE_ROM_DIR:-}"; then set -- -d "$PCE_ROM_DIR" "$@"; fi
 exec pce-ibmpc "$@"
