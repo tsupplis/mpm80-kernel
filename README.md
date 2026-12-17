@@ -6,7 +6,7 @@ The kernel and all 32 MP/M commands build from source. The distribution includes
 ## Synopsis
 
 - MP/M-80 runs in the V20/V30's 8080 mode and requires at least 256 KiB of RAM.
-- Each of the two application banks has a 56.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
+- Each of the two application banks has a 56.2K transient program area (TPA). Both consoles start in user 0 at `0A>`.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
 - Disk A contains all 32 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
@@ -31,7 +31,12 @@ The kernel and all 32 MP/M commands build from source. The distribution includes
 
 Work on a copy of the OS disk. The loader searches users 0–15, so keep a single `CPM.SYS` in user 0.
 Every OS disk uses the same two-console kernel. The build copies `kernel/mpm.sys`
-to `CPM.SYS` for the original PC loader. Run `make test` to boot the 320 KiB pair.
+to `CPM.SYS`. The shared PC loader looks for `CPM.SYS` first and then `CCPM.SYS`.
+Run `make test` to boot the 320 KiB pair.
+
+At startup MP/M sets the system drive from the drive number passed by the
+loader. The supplied loader always loads from A:. Switching to B: changes
+only that console's working drive. The temporary-file drive remains A:.
 
 The following session was captured on the 320 KiB image under PCE.
 
@@ -66,7 +71,8 @@ User Number = 0
 0A>
 ```
 
-Changing user areas changes which files you see on the same console.
+Both consoles initially see the same files. Changing the user area on one
+console leaves the other console's selection alone.
 
 ### Switching consoles
 
@@ -75,10 +81,10 @@ Use the top-row digits to switch consoles. Line 25 shows the active console.
 | Keys | Console | Initial prompt |
 | --- | --- | --- |
 | Ctrl+Alt+1 | 0 | `0A>` |
-| Ctrl+Alt+2 | 1 | `1A>` |
+| Ctrl+Alt+2 | 1 | `0A>` |
 
-Leave an edit open on console 0 and switch to console 1. Run `USER 0`
-to use `VER80` or open a different file with EDIX. Ctrl+Alt+1 returns to the
+Leave an edit open on console 0 and switch to console 1. Run `VER80`
+or open a different file with EDIX. Ctrl+Alt+1 returns to the
 first editor with the unsaved changes intact.
 
 ### Inspecting and stopping programs
@@ -141,7 +147,7 @@ BDOS function 10 retain the MP/M line editor. EDIX has its own editing keys.
 
 Type `HELP80` for a one-screen index of the commands on A. Use the
 full command name to look up syntax and examples from either console.
-From another drive, use `A:HELP80`.
+You can run `HELP80` from either drive.
 
 ```text
 0A>help80 ren
@@ -151,9 +157,14 @@ Rename a file on the same drive. Give the new name first.
 ```
 
 The TMP passes commands to the MP/M command line interpreter (CLI).
-`DIR`, `USER`, `CONSOLE`, `PIP`, `SUBMIT` and `HELP80` have the system attribute
-in user 0 so they remain available from other user areas. A plain `DIR`
-lists the other files and reports `System Files Exist`.
+`DIR`, `USER`, `CONSOLE`, `PIP`, `SUBMIT`, `HELP80`, `VER80`, `ED` and `EDIX`
+have the SYS attribute in user 0. They are available from every user area.
+Plain `DIR` hides these files and reports `System Files Exist`.
+
+The CLI checks the working drive first. If it cannot find the command there,
+it checks the system drive for a SYS command. An explicit drive restricts
+the search to that drive. For example, at `3B>`, `VER80` runs from A: and
+returns to `3B>`, while `B:VER80` searches only B:.
 
 | OS disk (A) | Function |
 | --- | --- |

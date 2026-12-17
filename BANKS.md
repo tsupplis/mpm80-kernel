@@ -151,7 +151,7 @@ across 2,092 transitions (28, 880 and 1,184 respectively).
 
 ### Diagnostic results for smaller copies
 
-[delta.py](tests/delta.py) runs against the E200h production checksum
+[delta.py](tests/delta.py) runs against the last E200h checksum listed
 below. Trials change only disposable guest RAM. Production still copies
 4,090 or 5,114 bytes and has a 56.2K TPA.
 
@@ -240,3 +240,4 @@ the 180 bytes of floppy vectors yielded about 2% in total. Including
 | D200h control, 4,078 B | `a4e996ccbfca669e4e9e21a2f1d81a715ef1232bd07c449421815b6285ac51e4` |
 | E200h full copy | `8410d6e9db4559ae2ad480c625c456975f13614b7059fce59ac90691e4a7af1e` |
 | E200h production, 4,090 B | `4a84790e14bf990ad26ee56bd41ff19fd3b2a3eb2f488455194de239e749e499` |
+| E200h user 0 and system drive startup, 4,090 B | `1ad68043e6ec129f94e23885e21219050338c9ea70f46d1cd99bbe5248c67d36` |

@@ -65,7 +65,15 @@ and Ctrl+Alt+2 exchange the pages and restore the selected cursor.
 
 ### Native modules
 
-The loader enters at 0051:2500h. Each module is assembled separately.
+The shared loader enters at 0051:2500h with DL=0 (A:). At cold start
+`mpm80.a86` converts a floppy unit in DL (0–3) to the one-based system
+drive at SYSDAT+123. Other values preserve the GENSYS setting. RESBDOS
+uses the system drive for directory initialization and both TMPs start
+there in user 0. SYSDAT+196 still holds the GENSYS temporary-file drive.
+The B: test supplies DL=1 at kernel entry in PCE. The shared boot stages
+still read A:.
+
+Each module is assembled separately.
 `kernel/pcio.lib` declares their origins and three-byte jump slots in
 the same native code segment. The build rejects overlapping H86 ranges.
 
