@@ -95,7 +95,7 @@ $(filter %.spr,$(MPM_INPUTS)): Makefile
 
 # Check the installed C400h-F7FFh region (including RSP placement and
 # SYSDAT) and the CBIOS. A different image must use full bank copies.
-COMMON_SHA = bb4b609b473a3ed7978c117f28e8d16f5b2680bd9c06cb68717efad930bcfcb1
+COMMON_SHA = 14bfdb64f26c8dbbafe3fd3a8da4f68da09a2d17a2e05c408ccd31cf47fd81cb
 layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
 	@fast=0; if { tail -c 13312 $<; cat v20bios.com; } | shasum -a 256 | grep -q '^$(COMMON_SHA) '; then \
 	    fast=1; else echo "New common modules. Using full bank copies."; fi; \
@@ -104,7 +104,8 @@ layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
 	# installs two jumps just below the aligned RESBDOS header at +2800h.
 	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i+=2) sym[$$i]=$$(i-1)} \
 	    END {n=split("SYSDAT TOD STKTBL MXPROC ENDP XBDOS",s," "); \
-	         for(i=1;i<=n;i++) {a=sym[s[i]]; if("x"a<"x1E00" || "x"a>"x27F9") exit 1} \
+	         for(i=1;i<=n;i++) {a=sym[s[i]]; \
+	           if(a !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/ || "x"a<"x1E00" || "x"a>"x27F9") exit 1} \
 	         if(sym["RESVEC"]!="27FA" || sym["RESBAS"]!="2800" || sym["RESREM"]!="2809") exit 1; \
 	         a=sym["TOD"]; \
 	         printf "todoff equ 0%sh\r\n",a}' $(MPM_OBJ)/xdos.sym >> $@

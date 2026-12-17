@@ -93,13 +93,18 @@ GENSYS installs the entire XIOS in its reserved jump table page at F500h.
 Resident and banked BDOS both use `xiostb` from `map80.lib`. The resident
 portions of ABORT, SCHED and MPMSTAT occupy F200h–F4FFh. MPMSTAT and
 SCHED also have banked portions at 8800h–9AFFh in bank zero. The system
-starts at 8400h. XDOS at C400h and RESBDOS at E600h remain adjacent so
-the two dispatch vectors immediately below RESBDOS still work.
+starts at 8400h. LINK combines the XDOS objects and the resident BDOS
+object (`RBDOS.REL`) in a single 46-page `XDOS.SPR` at C400h. Keep
+CLBDOS immediately before RBDOS. Its last six bytes at EBFAh hold
+the XDOS and PDISP jumps immediately below the EC00h resident header.
+GENSYS reads the relocated JMP at XDOS+9 to find the header's +9 vector,
+then installs that vector at XDOS+9 and copies the two bank selectors
+into XIOS. The unbanked GENSYS path still loads separate SPR files.
 
-The first fourteen XDOS pages occupy C400h–D1FFh only in bank zero.
+The first 30 pages occupy C400h–E1FFh only in bank zero.
 While a user data bank is selected, code in these pages must fetch its
 data from common storage or the selected application. Keep CLI constants
-and XDOS runtime state above D1FFh. At startup, MP/M copies the SYSDAT
+and XDOS runtime state above E1FFh. At startup, MP/M copies the SYSDAT
 pointer that GENSYS wrote at C40Ch (`bootdat`) into common storage
 (`sysdat`). Both point at F700h. SYSTEMINIT copies the three-byte warm-boot
 jump into both user banks before CLI installs their BDOS entry at 0005h.
@@ -121,7 +126,7 @@ MP/M publishes its data page pointer later in startup.
 IRQ0 chains the PC BIOS at the original rate. The native handler counts
 18 logical ticks per second, carrying the fractional PIT remainder into
 the next second. STRCLK and STPCLK enable and disable delay ticks. When
-IRQ0 interrupts an application below D200h, it saves the interrupted PC on
+IRQ0 interrupts an application below E200h, it saves the interrupted PC on
 the 8080 stack and enters system code through the CBIOS before calling
 XIDLE at F548h. Checking the interrupted CS protects XDOS code at the
 same offsets in bank zero. A busy console can also
@@ -140,8 +145,8 @@ The SPIN test PRL runs only on a temporary disk. Each instance counts
 and exits through 0000h. The PCE test checks counters in both banks,
 the two command prompts, and an EDIX file read back after shutdown.
 While both loops run, the test checks that distinct patterns in the last
-3,584 bytes of each TPA survive eight console switches. A 53,376-byte
-COM calls BDOS from D100h and exits via the CLI return address.
+7,680 bytes of each TPA survive eight console switches. A 57,472-byte
+COM calls BDOS from E100h and exits via the CLI return address.
 It also uses MPMSTAT to verify that ABORT targets the specified console
 and releases the application bank.
 The clock tests boot disposable disks with PCE's RTC enabled and disabled.
@@ -158,14 +163,14 @@ current DS. A new application starts through the same return entry.
 The native dispatcher owns the saved CALLN frame. PCBANK supplies the
 segments. See [the layout and transitions](BANKS.md).
 
-On first selection PCBANK copies D200h–FFFFh. Subsequent bank changes
-copy 4,078 bytes in fourteen ranges. Once SELDSK accepts a fixed disk,
-PCDISK calls BKFIXED. PCBANK then copies 5,102 bytes
+On first selection PCBANK copies E200h–FFFFh. Subsequent bank changes
+copy 4,090 bytes in 20 ranges. Once SELDSK accepts a fixed disk,
+PCDISK calls BKFIXED. PCBANK then copies 5,114 bytes
 per change through the next reboot so both hard-disk allocation vectors
 remain visible. Selecting the current bank copies nothing.
 
 The layout check covers the installed C400h–F7FFh image and `v20bios.com`.
-A checksum mismatch selects full 11,776-byte copies automatically.
+A checksum mismatch selects full 7,680-byte copies automatically.
 Review the linked addresses, queue storage and live stacks before updating
 `COMMON_SHA`. See [the copy ranges and measurements](BANKS.md) and run
 `python3 tests/banks.py --trace` to compare both banks at actual transitions.
@@ -184,9 +189,15 @@ services 21 and 22.
 
 With the verified layout, the native handler can keep execution in
 bank zero and copy a 128-byte record directly to or from a previously
-selected application bank. The entire record must lie below D200h.
+selected application bank. The entire record must lie below E200h.
 The directory buffer stays in bank zero. A layout mismatch, an unknown
 bank or any other common or crossing buffer returns FFh before device
 access. Only then does XIOS select the caller, use the public BIOS and
 reselect the system. Status 0 or 1 completes the request, including
 disk errors. The next request chooses its own DMA segment.
+
+Run `python3 tests/tpa.py` after building. It checks the installed
+nucleus against LINK's relocation bitmap and GENSYS vectors, then writes
+records from E180h and E181h in a disposable guest. The latter crosses
+into common memory by one byte and must always use the XIOS fallback.
+The test checks the transfer paths and both records after shutdown.

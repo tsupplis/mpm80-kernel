@@ -6,7 +6,7 @@ The kernel and all 31 MP/M commands build from source. The distribution includes
 ## Synopsis
 
 - MP/M-80 runs in the V20/V30's 8080 mode and requires at least 256 KiB of RAM.
-- Each of the two application banks has a 52.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
+- Each of the two application banks has a 56.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
 - Disk A contains all 31 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
@@ -37,15 +37,16 @@ The following session was captured on the 320 KiB image under PCE.
 
 ```text
 Loading CPM.SYS..
+
 MP/M II V2.0
 Copyright (C) 1981, Digital Research
 0A>ver80
 MP/M II Version (2.0)
 BDOS Version (3.0)
 Machine (8080)
-XBDOS Entry (0xDCC5)
-TPA Limit (0xD1FD)
-TPA Size (52.2K)
+XBDOS Entry (0xEBE6)
+TPA Limit (0xE1FD)
+TPA Size (56.2K)
 0A>
 ```
 
@@ -238,21 +239,22 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 ### Memory map
 
 MP/M runs in bank zero. Each application bank has private memory below
-`D200h`. The table shows what a program sees in its bank.
+`E200h`. The table shows what a program sees in its bank.
 
 | 8080 address range | Contents |
 | --- | --- |
 | `0000h–00FFh` | Base page |
-| `0100h–D1FCh` | Transient program area |
-| `D1FDh–D1FFh` | Jump to XBDOS |
-| `D200h–E5FFh` | Common portion of XDOS |
-| `E600h–F1FFh` | Resident BDOS |
+| `0100h–E1FCh` | Transient program area |
+| `E1FDh–E1FFh` | Jump to XBDOS |
+| `E200h–E296h` | End of the BDOS console routines |
+| `E297h–EBFFh` | XDOS data, application entry and return paths, dispatch vectors |
+| `EC00h–F1FFh` | Resident BDOS header, disk routines and common data |
 | `F200h–F4FFh` | Resident portions of ABORT, SCHED and MPMSTAT |
 | `F500h–F7FFh` | XIOS, TMP descriptors, system-call stacks and SYSDAT |
 | `F800h–FFFFh` | Resident BIOS, disk structures and buffers |
 
-Each TPA contains **53,501 bytes**. `VER80` truncates the size to one decimal
-place and reports `52.2K`. Bank zero also uses `C400h–D1FFh` for XDOS.
+Each TPA contains **57,597 bytes**. `VER80` truncates the size to one decimal
+place and reports `56.2K`. Bank zero uses `C400h–E1FFh` for XDOS and BDOS code.
 The CPU can fetch kernel instructions there while the application keeps
 its own data at the same offsets. See [bank switching and timings](BANKS.md).
 

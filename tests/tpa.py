@@ -47,7 +47,8 @@ def writer():
     code = bytearray.fromhex('31 00 10 21 80 e1 3e 7d 77 23 3d c2 08 01')
 
     def bdos(function, de=0x5c):
-        code.extend(pack('<BHB BBH', 0x11, de, 0x0e, function, 0xcd, 5))
+        # LXI D,argument / MVI C,function / CALL 5
+        code.extend(pack('<BHBBBH', 0x11, de, 0x0e, function, 0xcd, 5))
 
     bdos(22)  # make the file named in the default FCB
     for start in (0xe180, 0xe181):
