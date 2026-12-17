@@ -875,6 +875,9 @@ SETUP: PROCEDURE;
          call setdma(.password);         /* set dma to password */
          error$code = open$file(.fcb);
          end;
+    /* BDOS has reported any extended error, including a file in use.
+       Only a plain 00FFH open failure means the file is absent. */
+    if low(error$code) = 0ffh and high(error$code) <> 0 then call reboot;
     dcnt=low(error$code);
     IF ROL(FCB(RO),1) THEN
         DO;
@@ -1343,16 +1346,29 @@ EDCOMMAND: /* PAST LXI SP,STACK */
     /* NO TRANSLATE, WITH LINE NUMBERS */
     UPPER, PRINTSUPPRESS = FALSE;
     LINESET = TRUE;
+    /* ABORT checks XFERON even during argument validation. */
+    CALL XCLEAR;
     /* GET SOURCE AND DESTINATION DISKS */
     IF FCB(1) = ' ' THEN
         call abort(.('Filename Required$'));
+    /* SETUP deletes matching backup and work files. The optional
+       second argument may select a drive only. */
+    DO;
+        DECLARE (I, WILD) BYTE;
+        WILD = FALSE;
+        DO I = 1 TO 11;
+            IF FCB(I) = WHAT THEN WILD = TRUE;
+        END;
+        IF WILD OR FCB(17) <> ' ' OR
+           (FCB(9) = 'B' AND FCB(10) = 'A' AND FCB(11) = 'K') OR
+           (FCB(9) = '$' AND FCB(10) = '$' AND FCB(11) = '$') THEN
+            CALL ABORT(.('Invalid File Name$'));
+    END;
     IF (SDISK := FCB(0)) = 0 THEN SDISK = CSELECT; ELSE
         DO; SDISK = SDISK - 1; FCB(0) = 0; /* CLEAR DISK NAME */
         END;
     IF (DDISK := FCB(16)) = 0 THEN DDISK = SDISK; ELSE
         DDISK = DDISK - 1;
-    /* CLEAR THE XFER FILE */
-    CALL XCLEAR;
 
 RESTART:
     CALL SETUP;

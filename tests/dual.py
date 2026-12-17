@@ -129,12 +129,28 @@ def check(folder):
         resume(0, 'xfirst', first)
         resume(1, 'ysecond', second)
         command('pip copy.txt=second.txt', 'pip copy.txt=second.txt', '0A>')
+        # Both consoles are in user 0. Keep the source open in ED while
+        # the other console attempts to erase and reopen it.
+        con.command('ed copy.txt a:')
+        con.wait(': *', at_cursor=True)
+        select(0)
+        command('era copy.txt', 'Not erased: COPY    .TXT Currently Opened', '0A>')
+        screen = command('ed copy.txt', 'File Currently Open', '0A>')
+        report = screen.split('0A>ed copy.txt')[-1]
+        assert 'Bdos Function: 15' in report and 'Bdos Function: 22' not in report, screen
+        select(1)
+        con.wait(': *', at_cursor=True)
+        con.command('e')
+        con.wait('0A>', at_cursor=True)
 
     convert('untwist', 'boot.img', 'result.img')
     for name, text in [('first', b'xfirst'), ('second', b'ysecond'), ('copy', b'ysecond')]:
         run(*copy, 'result.img', '0:' + name + '.txt', name + '.out')
         assert (folder / (name + '.out')).read_bytes() == (text + b'\r\n').ljust(128, b'\x1a')
         print(f'PASS verified {name}.txt after shutdown')
+    run(*copy, 'result.img', '0:copy.bak', 'copy.bak')
+    assert (folder / 'copy.bak').read_bytes() == (folder / 'second.out').read_bytes()
+    print('PASS ED retained its file across conflicting ERA and ED requests and saved a backup')
 
 
 if __name__ == '__main__':

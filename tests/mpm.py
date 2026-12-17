@@ -53,7 +53,8 @@ class Console:
 
     def command(self, line):
         for char in line:
-            keyname = {'/': 'Slash', ' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift', '=': 'Equal'}.get(char, char)
+            keyname = {'/': 'Slash', ' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift',
+                       '=': 'Equal', '$': '+Shift 4 -Shift', '*': '+Shift 8 -Shift'}.get(char, char)
             self.send(f'key {keyname}\nc 10000')
         self.send('key Return')
 
@@ -120,7 +121,8 @@ def check(folder):
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed hexcom pip submit')
-    for name in ('bascom.com baslib.rel bcload brun.com lib80.com link80.com mac80.com mbasic80.com '
+    dev_files['mac80.com'] = ROOT / 'media/mac80.com'
+    for name in ('bascom.com baslib.rel bcload brun.com lib80.com link80.com mbasic80.com '
                  'msl80.com mslib80.com msm80.com obasic.com obslib.rel rmac80.com sid80.com').split():
         dev_files[name] = ROOT / 'dev' / name
     verify_disk('dev.img', dev_files)
@@ -134,6 +136,8 @@ def check(folder):
 
     (folder / 'area3.txt').write_bytes(b'User 3\r\n\x1a')
     run(*copy, 'area3.txt', '3:AREA3.TXT')
+    run(*copy, 'area3.txt', '0:KEEP.BAK')
+    run(*copy, 'area3.txt', '0:KEEP.$$$')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     before = (folder / 'boot.img').read_bytes()
     shutil.copyfile(ROOT / 'media/mpm80-320-dev.img', folder / 'tools.img')
@@ -163,6 +167,15 @@ def check(folder):
         screen = con.wait('0A>ren a:=ver80.prl', prompt=True)
         assert 'Not renamed: Invalid File' in screen, screen
         print('PASS REN rejects a drive-only destination', flush=True)
+        # A bad ED argument must leave the entire disk unchanged, including
+        # the two names ED normally deletes when preparing its work file.
+        for arg in ('keep.bak', 'keep.$$$', '*.txt', 'keep.txt other.txt', 'a:'):
+            line = 'ed ' + arg
+            con.command(line)
+            screen = con.wait('0A>' + line, prompt=True)
+            expected = 'Filename Required' if arg == 'a:' else 'Invalid File Name'
+            assert expected in screen.split('0A>' + line)[-1], screen
+        print('PASS ED rejects reserved names, wildcard, extra filename and missing name', flush=True)
         report = command('ver80', 'Machine (8080)', '0A>')
         for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xC1FD)',
                       'TPA Size (48.2K)'):
@@ -186,6 +199,9 @@ def check(folder):
     run(*copy, 'seed.txt', 'batch.sub', '3:')
     (folder / 'edit.txt').write_bytes(b'edit\r\n\x1a')
     run(*copy, 'edit.txt', '0:EDIT.TXT')
+    (folder / 'demo.asm').write_bytes(b'\tORG\t100H\r\nLABEL:\tMVI\tA,42\r\n\tRET\r\n\tEND\r\n\x1a')
+    run(*copy, 'demo.asm', '0:DEMO.ASM')
+    run(*copy, 'demo.asm', '0:OMIT.ASM')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
     with guest(folder) as con:
         boot(con)
@@ -198,6 +214,11 @@ def check(folder):
         con.command('system')
         con.wait('0A>', at_cursor=True)
         print('PASS MBASIC80 from B and return to MP/M')
+        for line in ('b:mac80 demo', 'b:mac80 omit $sz'):
+            con.command(line)
+            screen = con.wait('0A>' + line, prompt=True)
+            report = screen.split('0A>' + line)[-1]
+            assert 'END OF ASSEMBLY' in report and 'Bdos Err' not in report, screen
         con.command('edix edit.txt')
         screen = con.wait('Ctrl-S save')
         assert screen.startswith('edit') and 'EDIX  EDIT.TXT' in screen, screen
@@ -215,6 +236,19 @@ def check(folder):
         screen = con.wait('Console = 0', prompt=True)
         assert '3A>PIP FINAL.TXT=COPY.TXT' in screen, screen
     run(sys.executable, twist, 'untwist', 'boot.img', 'result.img')
+
+    def output(name):
+        run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:' + name, name)
+        return (folder / name).read_bytes().split(b'\x1a')[0]
+
+    for stem in ('demo', 'omit'):
+        assert output(stem + '.hex') == b':030100003E2AC9CB\r\n:0000000000\r\n'
+        assert b'0100 3E2A      LABEL:' in output(stem + '.prn')
+    assert output('demo.sym') == b'0100 LABEL\r\n'
+    directory = (folder / 'result.img').read_bytes()[4096:6144]
+    assert all(directory[i:i+12] != b'\0OMIT    SYM' for i in range(0, len(directory), 32))
+    print('PASS MAC80 default and $SZ output verified after shutdown')
+
     run('cpmcp', '-T', 'raw', '-f', 'cpm86-320', 'result.img', '0:EDIT.TXT', 'edited.txt')
     assert (folder / 'edited.txt').read_bytes() == b'zedit\r\n'.ljust(128, b'\x1a')
     print('PASS EDIX edited an existing file and saved it on disk')

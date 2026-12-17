@@ -177,6 +177,7 @@ lists the other files and reports `System Files Exist`.
 | `USER [n]` | Display or select a user area from 0 to 15 |
 | `VER80` | MP/M and BDOS versions, CPU mode, XBDOS address and TPA size |
 
+- ED accepts one filename and an optional destination drive. ED reserves `.BAK` and `.$$$` and deletes matching backup and work files during setup. Keep any files you need under other names.
 - EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
 - Ctrl-F opens the EDIX search prompt. Ctrl-S toggles case matching there.
 - The printer commands are available for evaluation. The PC driver does not provide physical printer output.
@@ -211,7 +212,7 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
 
 - On the 320 KiB pair, A has 112 KiB free and B has 14 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
-- Use `MAC80 PROG $SZ` to suppress the symbol file. Closing the default `.SYM` file causes a BDOS checksum error under MP/M.
+- `MAC80 PROG` writes `.HEX`, `.PRN` and `.SYM` files. Use `MAC80 PROG $SZ` to suppress the symbol file.
 - To build a standalone `DEMO.BAS` on B, switch to `B:`, run `BASCOM DEMO=DEMO/O`, then `MSL80 DEMO.COM/N,DEMO/E` and `DEMO`. Name the output explicitly because MSL80 defaults to `.CPM`.
 - To use BRUN instead, compile with `BASCOM DEMO=DEMO` and use the same link and run commands. Keep `BCLOAD` on the current disk when linking.
 
