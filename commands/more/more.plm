@@ -1,0 +1,150 @@
+more: do;
+/*
+ * MORE shows a text file one screen at a time on the 80x24 console.
+ * It prints 23 rows, then waits at a [more] line. Ctrl-C, q or Q quits
+ * and any other key continues. Rows wrap at column 80, as the console does.
+ */
+
+/* The COM entry jumps to the compiler-generated LXI SP before start. */
+declare jump byte data(0c3h), entry address data(.start - 3);
+declare start label;
+declare textrows literally '23';
+
+/* CP/M call 5 adapters. mon2 returns the BDOS result byte. */
+mon1: procedure(f, a) external;
+    declare f byte, a address;
+end mon1;
+
+mon2: procedure(f, a) byte external;
+    declare f byte, a address;
+end mon2;
+
+/* Base-page values supplied by CP/M. */
+declare fcb(36) byte external;
+
+declare dma(128) byte;
+declare (rows, col, key, quitting) byte;
+
+/* Direct console I/O passes every byte through unchanged. */
+put: procedure(c);
+    declare c byte;
+    call mon1(6, c);
+end put;
+
+/* Output a dollar-terminated message through direct console I/O. */
+print: procedure(p);
+    declare p address, b based p byte;
+    do while b <> '$';
+        call put(b);
+        p = p + 1;
+    end;
+end print;
+
+get: procedure byte;
+    declare c byte;
+    c = 0;
+    do while c = 0;
+        c = mon2(6, 255);
+    end;
+    return c;
+end get;
+
+/* Start a new screen row and return to column 0. */
+newline: procedure;
+    call put(13);
+    call put(10);
+    col = 0;
+    rows = rows + 1;
+end newline;
+
+/*
+ * Print one character. The console wraps after the 80th column, so
+ * the row count follows it.
+ */
+show: procedure(c);
+    declare c byte;
+    call put(c);
+    col = col + 1;
+    if col = 80 then do;
+        col = 0;
+        rows = rows + 1;
+    end;
+end show;
+
+/* Wait at the [more] line, erase it, and start a new page. */
+pause: procedure;
+    call print(.('[more]$'));
+    key = get;
+    call put(13);
+    call print(.('      $'));
+    call put(13);
+    if key = 3 or key = 'q' or key = 'Q' then quitting = 1;
+    rows = 0;
+end pause;
+
+/* Eight-column tab stops align with the 80-column wrap boundary. */
+tab: procedure;
+    declare n byte;
+    n = 8 - (col and 7);
+    do while n > 0;
+        call show(' ');
+        n = n - 1;
+    end;
+end tab;
+
+/*
+ * Show one record. CR is dropped and LF becomes CR/LF, so Unix and CP/M
+ * text look the same. Ctrl-Z ends the text. Other control codes are not
+ * sent to the console. The return value is 1 at the end of the text.
+ */
+page: procedure byte;
+    declare (j, c) byte;
+    do j = 0 to 127;
+        c = dma(j);
+        if c = 26 then return 1;
+        if rows >= textrows then do;
+            call pause;
+            if quitting then return 1;
+        end;
+        if c = 10 then call newline;
+        else if c = 9 then call tab;
+        else if c >= 32 and c < 127 then call show(c);
+    end;
+    return 0;
+end page;
+
+start:
+    /* The CCP-provided FCB holds the drive and 8.3 name. */
+    if fcb(1) = ' ' then go to invalid;
+    do key = 1 to 11;
+        if fcb(key) = '?' then go to invalid;
+    end;
+    fcb(32) = 0;
+    call mon1(26, .dma);
+    if mon2(15, .fcb) = 255 then do;
+        call print(.('File not found$'));
+        go to finish;
+    end;
+    rows = 0;
+    col = 0;
+    quitting = 0;
+    do while mon2(20, .fcb) = 0;
+        if page then go to done;
+    end;
+
+done:
+    /* End the last row unless the text already ended with one. */
+    if col <> 0 then call newline;
+    go to leave;
+
+invalid:
+    call print(.('USAGE: MORE filename$'));
+
+finish:
+    call put(13);
+    call put(10);
+
+leave:
+    call mon1(0, 0);
+
+end more;

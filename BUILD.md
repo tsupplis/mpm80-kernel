@@ -7,7 +7,7 @@ PL/M-80 on F1 (or PLM80DIR), ASM80 on F2 and LINK, LOCATE, OBJHEX and
 PLM80.LIB on F3. The local MAC, RMAC and LINK executables in dev/ run
 under tnylpo during the build. The development disk includes the local
 `.com` tools, `.rel` libraries and `bcload` header in `dev/`, plus the
-ASM80, ED, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 28 PRLs.
+ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 31 PRLs.
 
 | Target | Result |
 | --- | --- |
@@ -25,6 +25,26 @@ Makefile, sources and bindings. The commands/ Makefile delegates to them.
 The tests and launcher use pce-ibmpc with a V20 and VGA. Use the ROMs in
 media/rom/ or set PCE_ROM_DIR to the ROM directory. The archive omits ROMs.
 The launcher mounts writable disks. The regression uses temporary copies.
+
+## CP/M and MP/M commands
+
+Keep source copies local to each command. A COM starts at 0100h. A PRL
+needs a relocation map for code, data and references to its own page zero.
+GENMOD compares two builds one page apart to produce the map.
+
+| Commands | What to keep aligned |
+| --- | --- |
+| EDIX, MORE | Keep PL/M sources identical. Use local entry points and linker settings for each format. |
+| CLS, HEXCOM | Keep console and conversion logic aligned. Relocate BDOS, FCB and DMA references in PRLs. |
+| ASM80 | Keep the SET type check (DRI 02), filename checks and deferred HEX replacement aligned. Preserve MP/M module addresses, buffer sizes and relocation. |
+| ED, PIP | Keep MP/M file and printer handling. The CP/M binary patches depend on fixed COM addresses. |
+| STAT, SUBMIT | Keep MP/M disk reporting and command queue handling separate. |
+| DUMP, VER80 | Compare output and fixes individually. The entry points and system information differ. |
+
+DFORM and HDMAINT need direct BIOS disk services and exclusive drive
+access across both consoles. They are deferred. HEXCOM covers LOAD's
+HEX conversion and RDT provides debugging. CP/M boot, system generation
+and batch extensions are outside the MP/M distribution.
 
 ## Two-console system
 

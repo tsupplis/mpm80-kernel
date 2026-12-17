@@ -43,7 +43,7 @@ asm80.prl: asm80.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "c97f8c89b127f6f1738ba729151db3b50663c331d64b8f8734f731eec7e94b2a  $(TOOLS)" | shasum -a 256 -c -
+	@echo "8d66b2ad5586e9e5c55f3a7380746e9094ac4fd6041446435fe739db574614d6  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.lo *.hi

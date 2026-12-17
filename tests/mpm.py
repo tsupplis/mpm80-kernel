@@ -111,20 +111,20 @@ def check(folder):
     def commands(names):
         return {n + '.prl': ROOT / 'commands' / n / (n + '.prl') for n in names.split()}
 
-    os_files = commands('abort asm80 console dir dskreset dump ed edix era eraq mpmstat '
+    os_files = commands('abort asm80 cls console dir dskreset dump ed edix era eraq hexcom more mpmstat '
                         'pip printer prlcom rdt ren sched sdir set show spool stat stopsplr '
                         'submit tod type user ver80')
     os_files['cpm.sys'] = KERNEL / 'mpm.sys'
     verify_disk('logical.img', os_files)
-    print('PASS native MP/M as CPM.SYS and 28 PRL commands', flush=True)
+    print('PASS native MP/M as CPM.SYS and 31 PRL commands', flush=True)
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
-    dev_files = commands('asm80 ed pip submit')
+    dev_files = commands('asm80 ed hexcom pip submit')
     for name in ('bascom.com baslib.rel bcload brun.com lib80.com link80.com mac80.com mbasic80.com '
                  'msl80.com mslib80.com msm80.com obasic.com obslib.rel rmac80.com sid80.com').split():
         dev_files[name] = ROOT / 'dev' / name
     verify_disk('dev.img', dev_files)
-    print('PASS development disk with four PRLs, 12 COM tools, two libraries and BCLOAD', flush=True)
+    print('PASS development disk with five PRLs, 12 COM tools, two libraries and BCLOAD', flush=True)
 
     def boot(con):
         screen = con.wait('0A>', at_cursor=True)

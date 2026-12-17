@@ -193,7 +193,7 @@ emit$date$time: procedure;
       end;
     call emit$slant(month);
     call emit$slant(day);
-    call emit$bin$pair(year);
+    call emit$bin$pair(year mod 100);
     call emitchar(' ');
     call emit$colon(hrs);
     call emit$colon(min);

@@ -1,7 +1,7 @@
 # MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30 (Experimental)
 
 This port boots Digital Research MP/M II directly on an IBM PC or XT.
-The kernel and all 28 MP/M commands build from source. The distribution includes three pairs of disk images.
+The kernel and all 31 MP/M commands build from source. The distribution includes three pairs of disk images.
 
 ## Synopsis
 
@@ -9,7 +9,7 @@ The kernel and all 28 MP/M commands build from source. The distribution includes
 - Each of the two application banks has a 48.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
-- Disk A contains all 28 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
+- Disk A contains all 31 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
 
 [Build from source and run regression tests](BUILD.md) · [MP/M II patch notes](patch.md)
 
@@ -111,7 +111,9 @@ SCHED 01/01/82 00:00 VER80
 ```
 
 TOD and SCHED use `MM/DD/YY`. Years `80`–`99` mean 1980–1999 and
-`00`–`79` mean 2000–2079.
+`00`–`79` mean 2000–2079. `SHOW LABEL:` and `SDIR` display the last
+two digits of the year for disk labels and file timestamps. `DIR` lists
+filenames without timestamps.
 
 ## Command-line editing
 
@@ -145,6 +147,7 @@ lists the other files and reports `System Files Exist`.
 | --- | --- |
 | `ABORT name [console]` | Stop a process on the specified console or the current one |
 | `ASM80` | Assemble 8080 source into Intel HEX |
+| `CLS` | Clear the screen and home the cursor |
 | `CONSOLE` | Display the console number |
 | `DIR` or `DIR B:` | List files in the current user area on the selected drive |
 | `DSKRESET [drives]` | Reset the selected drives, or all drives if omitted |
@@ -153,6 +156,8 @@ lists the other files and reports `System Files Exist`.
 | [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
 | `ERA filespec` | Erase matching files |
 | `ERAQ filespec` | Ask for confirmation before erasing each matching file |
+| `HEXCOM NAME` | Convert `NAME.HEX` to `NAME.COM` |
+| [`MORE filename`](commands/more/more.plm) | Page through text. Q or Ctrl-C quits. |
 | `MPMSTAT` | Show processes, queues, console assignments and memory allocation |
 | `PIP COPY.TXT=SEED.TXT` | Copy a file |
 | `PRINTER [n]` | Display or select the logical printer number |
@@ -177,7 +182,7 @@ lists the other files and reports `System Files Exist`.
 - The printer commands are available for evaluation. The PC driver does not provide physical printer output.
 - The MP/M commands build from `commands/`. Resident process sources are in `kernel/rsp/`.
 
-Disk B includes copies of `ASM80`, `ED`, `PIP` and `SUBMIT` from disk A,
+Disk B includes copies of `ASM80`, `ED`, `HEXCOM`, `PIP` and `SUBMIT` from disk A,
 plus 12 CP/M `.COM` tools, two libraries and `BCLOAD` from `dev/`. MP/M looks for
 a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 `SYSTEM` to return to MP/M.
@@ -190,6 +195,7 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | `BCLOAD` | Linker header for BASIC programs that use BRUN |
 | `BRUN` | Microsoft BASIC runtime |
 | `ED filename` | Line editor |
+| `HEXCOM NAME` | Convert `NAME.HEX` to `NAME.COM` |
 | `LIB80` | Digital Research relocatable library manager |
 | `LINK80` | Digital Research linker |
 | `MAC80` | Digital Research macro assembler for absolute code |
@@ -204,7 +210,7 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | `SID80` | Digital Research SID 1.4 debugger |
 | `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
 
-- On the 320 KiB pair, A has 118 KiB free and B has 16 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
+- On the 320 KiB pair, A has 112 KiB free and B has 14 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
 - Use `MAC80 PROG $SZ` to suppress the symbol file. Closing the default `.SYM` file causes a BDOS checksum error under MP/M.
 - To build a standalone `DEMO.BAS` on B, switch to `B:`, run `BASCOM DEMO=DEMO/O`, then `MSL80 DEMO.COM/N,DEMO/E` and `DEMO`. Name the output explicitly because MSL80 defaults to `.CPM`.
 - To use BRUN instead, compile with `BASCOM DEMO=DEMO` and use the same link and run commands. Keep `BCLOAD` on the current disk when linking.

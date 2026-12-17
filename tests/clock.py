@@ -23,6 +23,21 @@ def prepare(folder, rtc=True):
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/delay.prl', '0:DELAY.PRL')
+    if rtc:
+        # MP/M II stores creation and update timestamps in a label and
+        # per-file XFCBs. Use existing directory space on the test copy.
+        def stamp(year, month, day):
+            count = (datetime(year, month, day) - datetime(1977, 12, 31)).days
+            return count.to_bytes(2, 'little') + b'\x12\x34'
+
+        image = bytearray((folder / 'raw.img').read_bytes())
+        free = [i for i in range(4096, 6144, 32) if image[i] == 0xe5]
+        for offset, kind, name, mode, created, updated in [
+                (free[0], 0x20, b'Y2K     TST', 0x31, (1999, 12, 31), (2000, 2, 29)),
+                (free[1], 0x10, b'DELAY   PRL', 0, (2026, 12, 17), (2079, 1, 2))]:
+            entry = bytes([kind]) + name + bytes([mode]) + bytes(11)
+            image[offset:offset+32] = entry + stamp(*created) + stamp(*updated)
+        (folder / 'raw.img').write_bytes(image)
     run(sys.executable, twist, 'twist', 'raw.img', 'boot.img')
     config = (media / 'mpm80.cfg').read_text()
     assert 'rtc = 1' in config
@@ -86,6 +101,15 @@ def check(folder, rtc):
         rollover(today, tomorrow)
         if not rtc:
             return
+
+        con.command('show label:')
+        screen = con.wait('Y2K     .TST', prompt=True)
+        assert '12/31/99 12:34  02/29/00 12:34' in screen, screen
+        print('PASS SHOW label creation in 1999 and update on leap day 2000', flush=True)
+        con.command('sdir delay.prl')
+        screen = con.wait('DELAY    PRL', prompt=True)
+        assert '01/02/79 12:34  12/17/26 12:34' in screen, screen
+        print('PASS SDIR file creation in 2026 and update in 2079', flush=True)
 
         # Continuous console writes leave few IRQs in user code.
         con.send('key +Ctrl +Alt 2 -Alt -Ctrl')
