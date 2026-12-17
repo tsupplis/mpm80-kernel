@@ -1,7 +1,7 @@
 # MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30 (Experimental)
 
 This port boots Digital Research MP/M II directly on an IBM PC or XT.
-The kernel and all 31 MP/M commands build from source. The distribution includes three pairs of disk images.
+The kernel and all 32 MP/M commands build from source. The distribution includes three pairs of disk images.
 
 ## Synopsis
 
@@ -9,7 +9,7 @@ The kernel and all 31 MP/M commands build from source. The distribution includes
 - Each of the two application banks has a 56.2K transient program area (TPA). The Terminal Message Processor (TMP) starts at `0A>` on console 0 and `1A>` on console 1.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
-- Disk A contains all 31 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
+- Disk A contains all 32 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
 
 [Build from source and run regression tests](BUILD.md) · [MP/M II patch notes](patch.md)
 
@@ -25,7 +25,7 @@ The kernel and all 31 MP/M commands build from source. The distribution includes
 - Run `make` and then `./media/mpm80 320` from the repository root. Use `720` or `1440` for the other images. The launcher reads `media/mpm80.cfg` and mounts both disks for writing.
 - `make images` copies all six images to the project root. `make dist` also creates `disks.zip`.
 - From the extracted archive, set `PCE_ROM_DIR` and run `./mpm80 320`.
-- At the prompt, try `VER80`, `DIR B:` or `CONSOLE`.
+- At the prompt, try `HELP80`, `VER80` or `DIR B:`.
 
 ## Boot
 
@@ -139,8 +139,19 @@ BDOS function 10 retain the MP/M line editor. EDIX has its own editing keys.
 
 ## Tools
 
+Type `HELP80` for a one-screen index of the commands on A. Use the
+full command name to look up syntax and examples from either console.
+From another drive, use `A:HELP80`.
+
+```text
+0A>help80 ren
+REN newname=oldname
+Rename a file on the same drive. Give the new name first.
+  REN NEW.TXT=OLD.TXT
+```
+
 The TMP passes commands to the MP/M command line interpreter (CLI).
-`DIR`, `USER`, `CONSOLE`, `PIP` and `SUBMIT` have the system attribute
+`DIR`, `USER`, `CONSOLE`, `PIP`, `SUBMIT` and `HELP80` have the system attribute
 in user 0 so they remain available from other user areas. A plain `DIR`
 lists the other files and reports `System Files Exist`.
 
@@ -157,6 +168,7 @@ lists the other files and reports `System Files Exist`.
 | [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
 | `ERA filespec` | Erase matching files |
 | `ERAQ filespec` | Ask for confirmation before erasing each matching file |
+| [`HELP80 [command]`](commands/help80/help80.asm) | List commands by task or look up one command |
 | `HEXCOM NAME` | Convert `NAME.HEX` to `NAME.COM` |
 | [`MORE filename`](commands/more/more.plm) | Page through text. Q or Ctrl-C quits. |
 | `MPMSTAT` | Show processes, queues, console assignments and memory allocation |
@@ -212,7 +224,7 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | `SID80` | Digital Research SID 1.4 debugger |
 | `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
 
-- On the 320 KiB pair, A has 112 KiB free and B has 14 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
+- On the 320 KiB pair, A has 108 KiB free and B has 14 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
 - `MAC80 PROG` writes `.HEX`, `.PRN` and `.SYM` files. Use `MAC80 PROG $SZ` to suppress the symbol file.
 - To build a standalone `DEMO.BAS` on B, switch to `B:`, run `BASCOM DEMO=DEMO/O`, then `MSL80 DEMO.COM/N,DEMO/E` and `DEMO`. Name the output explicitly because MSL80 defaults to `.CPM`.
 - To use BRUN instead, compile with `BASCOM DEMO=DEMO` and use the same link and run commands. Keep `BCLOAD` on the current disk when linking.

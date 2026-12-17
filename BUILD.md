@@ -7,7 +7,7 @@ PL/M-80 on F1 (or PLM80DIR), ASM80 on F2 and LINK, LOCATE, OBJHEX and
 PLM80.LIB on F3. The local MAC, RMAC and LINK executables in dev/ run
 under tnylpo during the build. The development disk includes the local
 `.com` tools, `.rel` libraries and `bcload` header in `dev/`, plus the
-ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 31 PRLs.
+ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 32 PRLs.
 
 | Target | Result |
 | --- | --- |

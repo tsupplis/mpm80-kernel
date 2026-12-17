@@ -1,7 +1,7 @@
 SIZES = 320 720 1440
 OS_IMGS = $(foreach s,$(SIZES),mpm80-$(s).img)
 DEV_IMGS = $(foreach s,$(SIZES),mpm80-$(s)-dev.img)
-SYSTEM = dir user console pip submit
+SYSTEM = dir user console pip submit help80
 OS_CMDS = $(SYSTEM) abort asm80 cls dskreset dump ed edix era eraq hexcom more mpmstat printer prlcom rdt ren sched sdir set show spool stat stopsplr tod type ver80
 DEV_CMDS = asm80 ed hexcom pip submit
 OS_FILES = $(foreach c,$(OS_CMDS),../commands/$(c)/$(c).prl)

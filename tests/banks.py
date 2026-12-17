@@ -40,14 +40,14 @@ def omitted(con):
     return gaps + [(start, 0x10000)]
 
 
-def trace(con, initial, marker, limit):
+def trace(con, initial, marker, limit, before_refresh=None, refresh_bytes=4090):
     # RESUME is after the last MOVSW, with DS and ES still identifying
     # the outgoing and incoming banks. No code or counters in the guest.
     refresh, resume, output = map(symbol, ('REFRESH', 'RESUME', 'VIDPUT'))
     for pc in (refresh, resume, output):
         con.send(f'bs 51:{pc:x} 1 1')
     base = symbol('DUALBAS')
-    assert base == 0xe200 and sum(hi-lo for lo, hi in refresh_table(con)) == 4090
+    assert base == 0xe200 and sum(hi-lo for lo, hi in refresh_table(con)) == refresh_bytes
     gaps = omitted(con)
     elapsed = []
     count = 0
@@ -74,6 +74,8 @@ def trace(con, initial, marker, limit):
             if pc == refresh:
                 assert start is None
                 start = timer
+                if before_refresh:
+                    before_refresh(regs, common(con, regs['DS'], limit), common(con, regs['ES'], limit))
                 continue
             assert pc == resume and regs['DS'] != regs['ES'], regs
             if start is not None:
@@ -173,7 +175,12 @@ def fixed_disks(con):
     print('PASS both fixed-drive allocation vectors survived floppy use and switching in all three banks')
 
 
-def check(folder, audit, fixed):
+def check(folder, audit, fixed, before_refresh=None, after_boot=None, extra=()):
+    """Run a dedicated fixed-disk check or time the common command sequence.
+
+    An after_boot hook returns the copy size and console for that sequence,
+    or None if it performs its own checks instead.
+    """
     def run(*args):
         subprocess.run(args, cwd=folder, check=True, timeout=15)
 
@@ -190,7 +197,7 @@ def check(folder, audit, fixed):
     data = b''.join(f'{i:04d}'.encode() + bytes([65 + i % 26]) * 122 + b'\r\n' for i in range(41))
     (folder / 'seed.txt').write_bytes(data)
     (folder / 'batch.sub').write_bytes(b'PIP FINAL.TXT=COPY.TXT\r\nCONSOLE\r\n\x1a')
-    run(*copy, 'raw.img', 'seed.txt', 'batch.sub', '0:')
+    run(*copy, 'raw.img', 'seed.txt', 'batch.sub', *extra, '0:')
     run(sys.executable, twist, 'twist', 'raw.img', 'boot.img')
     (folder / 'test.cfg').write_text((media / 'mpm80.cfg').read_text() +
                                      '\ndisk { drive=0 type="auto" file="boot.img" }\n')
@@ -201,16 +208,22 @@ def check(folder, audit, fixed):
                 cfg.write(f'disk {{ drive={128+i} type="image" file="hd{i}.img" }}\n')
     with guest(folder) as con:
         con.wait('0A>', at_cursor=True)
-        if fixed:
+        if fixed and after_boot is None:
             return fixed_disks(con)
+        setup = after_boot(con) if after_boot else (4090, 0)
+        if setup is None:
+            return
+        refresh_bytes, console = setup
+        status = con.frame(time.monotonic()+3, clocks=0).splitlines()[24]
+        assert status.rstrip().endswith(f'Console {console}'), status
         initial = common(con, 0x3000, time.monotonic()+3)
         for line, marker in [('ver80', 'TPA Size (56.2K)'), ('pip copy.txt=seed.txt', '0A>pip copy.txt=seed.txt'),
-                             ('submit batch', 'Console = 0')]:
+                             ('submit batch', f'Console = {console}')]:
             print(line, end='  ', flush=True)
             con.command(line)
-            limit = time.monotonic() + (60 if audit else 30)
+            limit = time.monotonic() + (90 if before_refresh else 60 if audit else 30)
             if audit:
-                trace(con, initial, marker, limit)
+                trace(con, initial, marker, limit, before_refresh, refresh_bytes)
             else:
                 benchmark(con, marker, limit)
     run(sys.executable, twist, 'untwist', 'boot.img', 'result.img')

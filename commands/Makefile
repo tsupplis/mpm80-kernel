@@ -1,4 +1,4 @@
-SUBDIRS=abort asm80 cls console dir dskreset dump ed edix era eraq hexcom more mpmstat pip printer prlcom rdt ren sched sdir set show spool stat stopsplr submit tod type user ver80
+SUBDIRS=abort asm80 cls console dir dskreset dump ed edix era eraq help80 hexcom more mpmstat pip printer prlcom rdt ren sched sdir set show spool stat stopsplr submit tod type user ver80
 
 all check clean:
 	set -e; for d in $(SUBDIRS); do $(MAKE) -C $$d $@; done

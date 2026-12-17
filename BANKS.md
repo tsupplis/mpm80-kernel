@@ -135,7 +135,7 @@ test compares all three files after shutdown.
 Compared with D200h, PIP took four additional sampling steps and SUBMIT
 took five, about 0.3% longer for each. VER80 differed by one step, too
 little to infer a speedup. PIP and SUBMIT still used about 18% fewer
-clocks than the 7,424-byte build. Physical V20/V30 timing remains unmeasured.
+clocks than the 7,424-byte build.
 
 Run `python3 tests/banks.py --trace` separately. PCE breakpoints measure
 refresh time in PIT channel 0 input clocks with one-clock resolution.
@@ -148,6 +148,76 @@ except the 20-byte XIOS flag stack. It also checked the 3,570 bytes
 outside the table and flag stack against the initial bank zero contents.
 With direct DMA disabled, the full-copy build passed the same comparisons
 across 2,092 transitions (28, 880 and 1,184 respectively).
+
+### Diagnostic results for smaller copies
+
+[delta.py](tests/delta.py) runs against the E200h production checksum
+below. Trials change only disposable guest RAM. Production still copies
+4,090 or 5,114 bytes and has a 56.2K TPA.
+
+Run `python3 tests/delta.py` to compare source and destination words
+immediately before each normal refresh. Use `--dual` to repeat on console
+1 with EDIX open on console 0. A differing word counts as two bytes. This
+measures divergence between banks. It cannot identify every read or write.
+
+| Console | Refreshes | Mean differing bytes | Peak | Ordinary BDOS round trips |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 917 | 22.5 | 676 | 444 |
+| 1 | 918 | 22.9 | 674 | 444 |
+
+Two 2,048-byte proposals failed different checks.
+
+- A table fitted to console 0 reduced PIP and SUBMIT clocks by about 14%.
+  Console 1 exposed 20 bytes in differing words outside that table in
+  TMP descriptors and system stacks. Use `--bench` for timing and
+  `--trace` for the separate console 0 audit.
+- A set of whole objects for banked BDOS calls missed changes on 213 of
+  444 entries and zero of 444 returns on each console. These included
+  dispatcher, queue and SUBMIT state. The profiler uses return addresses
+  only to classify this build. Production must not infer ownership from
+  caller addresses.
+
+### Keeping disk state in bank zero
+
+The narrower experiment uses the same 41-record workload on A after
+TYPE reads both C and D. The fixed disks each contain one file using a
+block in the last byte of its allocation vector. Timings use the same
+65,536-clock steps as above. All source and output files matched at shutdown.
+
+| Normal bytes | Last disk data copied | PIP clocks | SUBMIT clocks | Fewer clocks vs control |
+| ---: | --- | ---: | ---: | ---: |
+| 5,114 | Both fixed-disk allocation vectors, production | 82,706,432 | 109,248,512 | — |
+| 4,090 | Through the disk parameter blocks | 77,135,872 | 101,908,480 | 6.7% |
+| 3,564 | Through the directory buffer | 74,317,824 | 98,172,928 | 10.1% |
+
+Run `python3 tests/delta.py --mounted` for the control. Add
+`--bytes 4090` or `--bytes 3564` for the trials. The trials suppress
+BKFIXED on drive selection. The shorter one also ends the disk range at
+F971h. Word alignment includes the first byte of the next object at both
+F971h and FB7Fh. These figures measure subsequent floppy work after
+fixed-disk login. They exclude the cost of a new publication interface.
+
+Run `python3 tests/delta.py --vectors` to exercise a possible policy.
+The test starts at 3,564 bytes and uses a debugger stop in bank zero
+before each pointer is returned. It expands the range to 4,090 when
+SHOW requests a DPB via BDOS 31, then to 5,114 when a COM requests a
+fixed-disk allocation vector via BDOS 27. The COM retains both pointers
+after selecting A. ERA on the other console frees the last allocated
+block on C. The COM sees that change and the last block on D stays allocated.
+
+The architectural candidate is a BDOS notification through XIOS before
+publishing a disk pointer. The platform owns the ranges. Once expanded,
+keep them coherent across both consoles until reboot. A fixed-disk vector
+request must also work as the first request. Check that order, drive
+changes, error paths and direct BIOS clients before changing production.
+
+Changing command interfaces alone removes no copies. XDOS and TMP still
+use their descriptors, stacks and queues with the active bank selected.
+For scale, `--bench --bytes 4000`, `3820` and `3564` trim equivalent
+volumes from unused tails on the console 0 workload while keeping disk
+data intact. Saving the 90 bytes of DPBs alone yielded under 1%. Adding
+the 180 bytes of floppy vectors yielded about 2% in total. Including
+256 bytes of checksums brought this to 3.7% against 4,090 bytes.
 
 ### Reproducing the checks
 

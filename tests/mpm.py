@@ -112,12 +112,12 @@ def check(folder):
     def commands(names):
         return {n + '.prl': ROOT / 'commands' / n / (n + '.prl') for n in names.split()}
 
-    os_files = commands('abort asm80 cls console dir dskreset dump ed edix era eraq hexcom more mpmstat '
+    os_files = commands('abort asm80 cls console dir dskreset dump ed edix era eraq help80 hexcom more mpmstat '
                         'pip printer prlcom rdt ren sched sdir set show spool stat stopsplr '
                         'submit tod type user ver80')
     os_files['cpm.sys'] = KERNEL / 'mpm.sys'
     verify_disk('logical.img', os_files)
-    print('PASS native MP/M as CPM.SYS and 31 PRL commands', flush=True)
+    print('PASS native MP/M as CPM.SYS and 32 PRL commands', flush=True)
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed hexcom pip submit')
@@ -154,6 +154,21 @@ def check(folder):
             return screen
 
         boot(con)
+        con.command('help80')
+        screen = con.wait('MP/M-80 II   Command help', prompt=True)
+        topics = [name[:-4] for name in os_files if name.endswith('.prl')]
+        menu = screen.split('Command help')[-1].split('Type HELP80')[0].split()
+        assert all(menu.count(topic.upper()) == 1 for topic in topics), screen
+        for topic in topics + ['pi', 'ed other', 'stopsplrx']:
+            line = 'help80 ' + topic
+            con.command(line)
+            screen = con.wait('0A>' + line, prompt=True)
+            reply = screen.split('0A>' + line)[-1].split('0A>')[0].strip()
+            if topic in topics:
+                assert reply.split()[0] == topic.upper() and '\n' in reply, screen
+            else:
+                assert reply.startswith('Unknown topic.'), screen
+        print('PASS HELP80 index, all 32 command topics and invalid requests', flush=True)
         s = command('dir', 'Directory for User  0:', '0A>')
         assert 'VER80    PRL' in s and 'AREA3    TXT' not in s, s
         command('user 3', 'User Number = 3', '3A>')

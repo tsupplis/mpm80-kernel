@@ -114,6 +114,8 @@ def check(folder):
         select(1)
         con.wait('1A>', at_cursor=True)
         command('console', 'Console = 1', '1A>')
+        command('help80 pip', 'PIP COPY.TXT=SEED.TXT', '1A>')
+        print('PASS HELP80 in user 1 with EDIX active on console 0', flush=True)
         command('user 0', 'User Number = 0', '0A>')
         report(1)
         # Keep EDIX visible while PIP fills and scrolls the other page.
