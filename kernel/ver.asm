@@ -28,9 +28,12 @@ startmpm:
 	extrn	xbdos
 	jmp	xbdos
 
+; GENSYS finds the linked RESBDOS header via its +9 entry, then
+; copies that JMP here so REMFL retains its original calling convention.
 remfl:
 	public	remfl
-	jmp	$-$
+	extrn	resrem
+	jmp	resrem
 
 	public	bootdat
 bootdat:

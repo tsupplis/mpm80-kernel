@@ -46,7 +46,8 @@ def trace(con, initial, marker, limit):
     refresh, resume, output = map(symbol, ('REFRESH', 'RESUME', 'VIDPUT'))
     for pc in (refresh, resume, output):
         con.send(f'bs 51:{pc:x} 1 1')
-    base = symbol("DUALBAS")
+    base = symbol('DUALBAS')
+    assert base == 0xe200 and sum(hi-lo for lo, hi in refresh_table(con)) == 4090
     gaps = omitted(con)
     elapsed = []
     count = 0
@@ -146,7 +147,7 @@ def fixed_disks(con):
     def copy_bytes():
         return sum(hi-lo for lo, hi in refresh_table(con))
 
-    assert symbol('FASTCOPY') and copy_bytes() == 4078
+    assert symbol('FASTCOPY') and copy_bytes() == 4090
     # Hold one application bank while TYPE logs in both disks in the other.
     con.command('edix batch.sub')
     con.wait('Ctrl-S save')
@@ -158,14 +159,14 @@ def fixed_disks(con):
         con.command(f'type {drive}:end.txt')
         screen = con.wait(f'0A>type {drive}:end.txt', prompt=True)
         assert f'Block {block}' in screen, screen
-        assert copy_bytes() == 5102
+        assert copy_bytes() == 5114
     con.command('ver80')
-    con.wait('TPA Size (52.2K)', prompt=True)
+    con.wait('TPA Size (56.2K)', prompt=True)
     con.send('key +Ctrl +Alt 1 -Alt -Ctrl')
     con.wait('Ctrl-S save')
     con.send('key +Ctrl q -Ctrl')
     con.wait('0A>', at_cursor=True)
-    assert copy_bytes() == 5102
+    assert copy_bytes() == 5114
     for seg in (0x1000, 0x2000, 0x3000):
         vectors = con.read(f'{seg:x}:fb7f', 1024, time.monotonic()+3)
         assert vectors[511::512] == b'\x02\x01', (seg, vectors[511::512])
@@ -203,7 +204,7 @@ def check(folder, audit, fixed):
         if fixed:
             return fixed_disks(con)
         initial = common(con, 0x3000, time.monotonic()+3)
-        for line, marker in [('ver80', 'TPA Size (52.2K)'), ('pip copy.txt=seed.txt', '0A>pip copy.txt=seed.txt'),
+        for line, marker in [('ver80', 'TPA Size (56.2K)'), ('pip copy.txt=seed.txt', '0A>pip copy.txt=seed.txt'),
                              ('submit batch', 'Console = 0')]:
             print(line, end='  ', flush=True)
             con.command(line)

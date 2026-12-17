@@ -881,6 +881,7 @@ exitabort:
 	mov	l,a
 	pchl
 
+	dseg
 abtbl:
 	dw	abtrun	; 0 = Ready to run
 	dw	abtque	; 1 = DQ
@@ -898,6 +899,7 @@ abtbl:
 	dw	abtlst	;13 = Attach List
 	dw	abtrun	;14 = Detach List
 
+	cseg
 ;
 ; 0 Ready to run
 ; 7 Terminate
@@ -1223,6 +1225,7 @@ attcmn:
 	RET
 
 ;      end; /* case */
+	dseg
 @37:
 	DW	ABSRQ
 	DW	RELRQ
@@ -1262,6 +1265,7 @@ attcmn:
 	dw	@45
 	dw	@46
 maxfunc	equ	($-@37)/2
+	cseg
 
 ;      if function <> flag$set$function then
 ;      do;

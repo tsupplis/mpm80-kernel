@@ -25,6 +25,8 @@ diskf	equ	($-functab)/2
 nfuncs	equ	41	;must match with banked bdos # fns
 
 ;
+; FUNCTAB is read through the caller's DS. The handlers run in bank zero.
+	cseg
 func1:
 	;return console character with echo
 	call conech
@@ -588,6 +590,7 @@ read:	;BC = address (max length, current length, buffer)
 ldacolumn:
 	lxi h,column! call ofsthl! mov a,m! ret
 
+	dseg
 pbsymsg:
 	db	cr,lf,'Printer Busy.',cr,lf,0
 

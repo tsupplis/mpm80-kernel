@@ -122,14 +122,13 @@ field:
 	ds	11
 ;  declare console byte at (.field(1));
 console	equ	field+1
-	cseg
 
 atfail:
 	db	0dh,0ah
 	db	'Attach failed.'
 	db	'$'
 
-
+	cseg
 ;/*
 ;  attch:
 ;          The purpose of the attach process is to attach

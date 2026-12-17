@@ -124,3 +124,99 @@ changes. Both the verified and forced full-copy builds passed these checks.
 | 4,088 B | `7a14cd3cf3b77f2bd4d13bdaca1eb0f7a22d3b5f8b1c75e8402dcdbf0c941413` |
 | 4,078 B | `1d504e6c3b0135013605274fb34dfa069cd20646c072f0af534c2a0e4205d2fc` |
 | Forced full copy | `d168fecca60ed7060df48930973c178c1c5123a287844f522314579837f3a42a` |
+
+## E200h placement experiment
+
+The production image still boots at **52.2K**. The E200h guest reached
+**56.2K** in each application bank with the same 44,928-byte image size.
+The experiment changes RAM at the loader handoff. It leaves the build,
+the hash gate and the boot disk's CPM.SYS intact.
+
+| Per bank or actual change | Production D200h | Diagnostic E200h |
+| --- | ---: | ---: |
+| Usable bytes from 0100h | 53,501 | 57,597 |
+| XBDOS jump | D1FDh | E1FDh |
+| Normal refresh | 4,078 B in 14 ranges | 4,090 B in 20 ranges |
+| After fixed-disk selection | 5,102 B | 5,114 B |
+| First use | 11,776 B | 7,680 B |
+| Median refresh, PIT input clocks | 908 | 918 |
+
+### Placement and interfaces
+
+The reclaimed pages contain 1,170 bytes from the old refresh table.
+Simply moving those bytes would strand tables read through the active
+DS and code reached with the application's CS. Keep ENDP and XBDOS
+common, including the path into SYSIN. Once SYSIN selects bank zero,
+the processor can fetch the remaining system instructions there while
+using the caller's data and stack.
+
+| Guest addresses | Proposed contents |
+| --- | --- |
+| C400–DC96 | XDOS code in bank zero |
+| DC97–E296 | 1,536 bytes of RESBDOS procedures in bank zero. The last 151 bytes extend into common memory. |
+| E297–EBD4 | SYSDAT pointer, DATAPG, CLI, INIT overlay, queues, tables, dispatcher stack and MXProc |
+| EBD5–EBFF | ENDP, XBDOS, its pointer and the six dispatch bytes at EBFAh |
+| EC00–F1FF | RESBDOS entry vectors, entry stack, COM BIOS table at ED00h, disk handling, console data and patch space |
+| F200–FFFF | Existing resident processes, XIOS, TMP data, SYSDAT and CBIOS |
+
+The RESBDOS code comes from EAE2–EB17 (DMA helpers), EB21–EC72
+(multi-record I/O and CHAIN) and ECA3–F11A (FUNC1 through LDACOLUMN).
+Keep the function selectors, strings and mutable data in the common
+part of the same object. Preserve the two 20-byte startup stacks over
+INIT. The dispatcher stack ends at EAEAh, while XBDOSADR moves to EBEAh.
+Both originally had the value E5EAh. Treating them as one symbol caused
+the first probe to push return addresses onto XBDOS.
+
+### Reproduction and measurements
+
+After `make` and `make -C tests/spin check`, run
+`python3 tests/tpa.py` for the map. The script checks the installed
+modules against their SPR relocation records and the layout hashes.
+Of 1,459 relocation words, 1,169 change target. The guest modes below
+also verify the loaded bytes before and after applying the map.
+
+| Option | Observed result |
+| --- | --- |
+| `--probe` | 10 checks. A 57,472-byte COM called BDOS from E100h and returned. Both banks retained distinct patterns through E1FCh across eight console changes. |
+| `--dual` | 15 checks. Both banners began in column zero, both consoles reported 56.2K and concurrent edits persisted. |
+| `--clock` | 10 checks, including scheduled VER80 and rollover with and without the RTC. |
+| `--fixed` | Both allocation vectors survived in all three banks after subsequent floppy use. |
+| `--bench`, `--trace` | Both 41-record copies matched the source after shutdown in each run. The trace checked all 918 bank changes. |
+
+Both runs used the 256 KiB PCE setup above and CPM.SYS
+`a4e996ccbfca669e4e9e21a2f1d81a715ef1232bd07c449421815b6285ac51e4`.
+The D200h control used `tests/banks.py` on that same build. Command
+timing and breakpoint tracing ran separately.
+
+| Workload | Changes | D200h PCE clocks | E200h PCE clocks |
+| --- | ---: | ---: | ---: |
+| VER80 | 20 | 3,932,160 | 3,866,624 |
+| PIP | 388 | 76,808,192 | 77,070,336 |
+| SUBMIT | 510 | 101,515,264 | 101,777,408 |
+
+VER80 differed by one sampling step. PIP and SUBMIT each took four
+extra steps, about 0.3%. The 4 KiB normal refresh budget has six bytes
+left. Fixed disks still require another 1,024 bytes.
+
+### Proposed source implementation
+
+Keep the XDOS and RESBDOS sources and object files separate. Link them
+into one 46-page banked SPR so LINK can resolve both CSEG and DSEG.
+Place XDOSIF before CLBDOS and RESBDOS last. Reserve the dispatch slots
+immediately below the page-aligned RESBDOS header. Keep the existing
+RESBDOS calls through those slots. Appending `,resbdos` to the current
+LINK command increases its argument from 119 to 127 characters. Check
+the CP/M command tail before relying on that invocation. A shorter
+object name would leave room for the leading space and terminator.
+
+For the banked link, expose the RESBDOS header's +9 vector through the
+XDOS +9 slot at link time. GENSYS can then locate the header, publish
+its page, copy its +9 vector into REMFL and its +12/+15 vectors into
+XIOS. Preserve the XDOS +12 SYSDAT pointer, +14 procedure table and
+the separate unbanked load path. No new runtime bank calls are needed.
+
+This experiment does not validate a new LINK or GENSYS output. First
+verify that output with full copies and direct DMA disabled. Check
+symbol placement, preemption, the DMA boundary and the full regression
+before qualifying a new fast-copy table and hash. The diagnostic's
+address fixups apply only to the measured build.

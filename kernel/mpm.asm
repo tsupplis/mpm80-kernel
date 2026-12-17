@@ -96,15 +96,11 @@
 
 
 ;/*
-;  Init Process Data Segment
-;
-; *** Note:
-;	Portions of the following 'data' have been moved into csegs
-;  for the purposes of combining all the initialization code and data
-;  together in one place so that it can be overlayed by the user
-;  process stack table.
-;
-;
+;  INIT's descriptor and scratch space become the startup stacks after
+;  initialization. Keep them contiguous and visible through each bank's DS.
+;*/
+	dseg
+;/*
 ;  declare stktbl (max$usr$pr)
 ;    structure (loc (10) address) public;
 stktbl:
@@ -138,44 +134,6 @@ initpd:
 ;    initial (restarts,0C7C7H);
 ;  /* this stack area is in the system data page */
 
-	dseg
-;/*
-;  Idle Process Data Segment
-;*/
-;  declare idle$pd process$descriptor
-;    initial (0,rtr$status,255,.idlentrypt,'Idle    ',0,0ffh,0,0,0080h,0);
-	public	idlepd
-idlepd:
-	dw	$-$	; pl
-	db	0	; status
-	db	255	; priority
-	dw	idlentrypt	; stkptr
-	db	'Idle    '	; name
-	db	$-$	; console
-	db	0ffh	; memseg (system)
-	dw	$-$	; b
-	dw	$-$	; thread
-	dw	0080h	; disk set DMA
-	db	$-$	; disk select / user code
-	dw	$-$	; dcnt
-	db	$-$	; searchl
-	dw	$-$	; searcha
-	ds	2	; drvact
-	ds	20	; registers
-	ds	2	; scratch
-
-;  declare idle$stk (10) address
-;    initial (restarts,0C7C7H);
-	public	idlestk
-idlestk:
-	dw	0c7c7h,0c7c7h,0c7c7h
-	dw	0c7c7h,0c7c7h,0c7c7h
-	dw	0c7c7h,0c7c7h,0c7c7h
-idlentrypt:
-	dw	idle
-
-	cseg
-
 ;  declare tmp$pd$adr address;
 tmppdadr:
 	ds	2
@@ -189,40 +147,6 @@ tmpstkadr:
 ;  declare console$dat$adr address;
 consoledatadr:
 	ds	2
-
-	dseg
-
-;  declare disk$mx userqcb public
-;    initial (0,0,'MXDisk  ');
-diskmx:
-	public	diskmx
-	dw	$-$	; pointer
-	dw	$-$	; msgadr
-	db	'MXDisk  '	; name
-
-;  declare list$mx userqcb public
-;    initial (0,0,'MXList  ');
-listmx:
-	public	listmx
-	dw	$-$	; pointer
-	dw	$-$	; msgadr
-	db	'MXList  '	; name
-
-	cseg
-
-;  memory descriptor offsets:
-size	equ	0001h
-attrib	equ	0002h
-bank	equ	0003h
-
-
-;/*
-;  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-
-;         Idle Program
-
-;  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-;*/
 
 ;  declare ret byte;
 ;  declare (i,j) byte;
@@ -258,6 +182,73 @@ template:
 	db	'Tmpx   ',' '+80h ; name
 	db	$-$	; console
 	db	0	; banked OS
+
+;/*
+;  Idle Process Data Segment
+;*/
+;  declare idle$pd process$descriptor
+;    initial (0,rtr$status,255,.idlentrypt,'Idle    ',0,0ffh,0,0,0080h,0);
+	public	idlepd
+idlepd:
+	dw	$-$	; pl
+	db	0	; status
+	db	255	; priority
+	dw	idlentrypt	; stkptr
+	db	'Idle    '	; name
+	db	$-$	; console
+	db	0ffh	; memseg (system)
+	dw	$-$	; b
+	dw	$-$	; thread
+	dw	0080h	; disk set DMA
+	db	$-$	; disk select / user code
+	dw	$-$	; dcnt
+	db	$-$	; searchl
+	dw	$-$	; searcha
+	ds	2	; drvact
+	ds	20	; registers
+	ds	2	; scratch
+
+;  declare idle$stk (10) address
+;    initial (restarts,0C7C7H);
+	public	idlestk
+idlestk:
+	dw	0c7c7h,0c7c7h,0c7c7h
+	dw	0c7c7h,0c7c7h,0c7c7h
+	dw	0c7c7h,0c7c7h,0c7c7h
+idlentrypt:
+	dw	idle
+
+;  declare disk$mx userqcb public
+;    initial (0,0,'MXDisk  ');
+diskmx:
+	public	diskmx
+	dw	$-$	; pointer
+	dw	$-$	; msgadr
+	db	'MXDisk  '	; name
+
+;  declare list$mx userqcb public
+;    initial (0,0,'MXList  ');
+listmx:
+	public	listmx
+	dw	$-$	; pointer
+	dw	$-$	; msgadr
+	db	'MXList  '	; name
+
+	cseg
+
+;  memory descriptor offsets:
+size	equ	0001h
+attrib	equ	0002h
+bank	equ	0003h
+
+
+;/*
+;  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+;         Idle Program
+
+;  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+;*/
 
 ;  mpm:
 mpm:

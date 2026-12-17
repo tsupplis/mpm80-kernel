@@ -154,14 +154,20 @@ nextvec:
 
 ; Round odd endpoints out for MOVSW. The two user stacks overlay INIT.
 ; Include queue buffers even where the RSP file ends before its workspace.
-ranges	dw	0d270h,40/2		; STKTBL slots 1 and 2
-	dw	0dd96h,1482/2		; MXProc through CLI workspace
-	dw	0e42ah,464/2		; after CLI constants to XDOS vectors
-	dw	0e614h,236/2		; BDOS entry stack above the jump table
-	dw	0e734h,54/2		; MXDisk and MXList
-	dw	0e7aeh,4/2		; breakpoint jump operand
-	dw	0ea6ch,72/2		; BDOS state, FCB and short DMA
-	dw	0eb18h,10/2		; multi-record I/O
+ranges	dw	0e296h,1278/2		; SYSDAT pointer through CLI workspace
+	dw	0e85ch,152/2		; after CLI constants through list state
+	dw	0e906h,42/2		; STKTBL slots 1 and 2
+	dw	0e946h,228/2		; idle, queues and ATTACH
+	dw	0ea3ah,24/2		; XDOS workspace
+	dw	0ea6eh,4/2		; TPARAM
+	dw	0eabah,48/2		; dispatcher state and stack
+	dw	0eb08h,206/2		; MXProc, transfer buffer and stack
+	dw	0ebeah,16/2		; XBDOS pointer through alignment fill
+	dw	0ec14h,236/2		; BDOS entry stack above the jump table
+	dw	0ed34h,54/2		; MXDisk and MXList
+	dw	0edaeh,4/2		; breakpoint jump operand
+	dw	0f06ch,72/2		; BDOS state, FCB and short DMA
+	dw	0f0e2h,10/2		; multi-record I/O
 	dw	0f15eh,82/2		; console state
 	dw	0f200h,140/2		; ABORT
 	dw	0f300h,150/2		; SCHED
@@ -169,7 +175,7 @@ ranges	dw	0d270h,40/2		; STKTBL slots 1 and 2
 	dw	tmpdat,(biobase-tmpdat)/2
 dskstart equ	biobase+90h
 	dw	dskstart		; DPH, directory, checksums, floppy ALVs and DPBs
-dskwords dw	752/2			; 4078 bytes total, 5102 after fixed SELDSK
+dskwords dw	752/2			; 4090 bytes total, 5114 after fixed SELDSK
 spanlen	equ	offset $ - offset ranges
 
 	end

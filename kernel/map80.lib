@@ -10,8 +10,8 @@ biosini equ biobase+780h
 tryrd   equ biosini+3
 trywr   equ tryrd+3
 editln  equ trywr+3
-; Only instruction fetches use the XDOS prefix in bank zero.
-dualbas equ 0d200h
+; Bank zero holds the private XDOS and RESBDOS instruction streams.
+dualbas equ 0e200h
 slicept equ xiostb+48h
 ; XIOS private entries just below its temporary flag stack.
 sysin   equ xiostb+0e6h

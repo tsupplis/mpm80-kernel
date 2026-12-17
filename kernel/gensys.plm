@@ -385,6 +385,7 @@ $include (sysdat.lit)
   declare lnbfr (14) byte initial (12);
 
   declare xdos003    (6)   byte; /* to actxioscommonbase009 */
+  declare res$remfl address;
   declare resbdos009 (3)   byte; /* to xdos009              */
   declare sysdatadr  (2)   byte; /* to xdos012              */
                                  /* to actxioscommonbase015 */
@@ -1187,14 +1188,33 @@ start:
   sysdatadr(0) = 0;
   sysdatadr(1) = mem$top;
   call write$preamble;
-  /* Keep the RSP descriptors and queue buffers common. RESBDOS and
-     XDOS must remain adjacent for the vectors just below RESBDOS. */
-  if bank$switched then call load$reloc$write$rsps;
-  call load$reloc (.('RESBDOS SPR$'),.resbdos$base);
-  call Fx$Wr;
-  call move (3,.sctbfr(0).record(009),.resbdos009);
-  call move (6,.sctbfr(0).record(012),.resbdos012);
-  call load$reloc (.('XDOS    SPR$'),.xdos$base);
+  if bank$switched then
+  do;
+    /* The banked XDOS link includes RESBDOS. Its REMFL jump points
+       to the resident header's +9 vector until we install that vector. */
+    call load$reloc$write$rsps;
+    call load$reloc (.('XDOS    SPR$'),.xdos$base);
+    wordadr = .sctbfr(0).record(010);
+    res$remfl = word;
+    if (low (res$remfl) <> 9) or (high (res$remfl) < common$base) or
+       (res$remfl < cur$top) or (res$remfl-cur$top > prgsiz-9) then
+    do;
+      call print$console$buffer (.(0dh,0ah,
+        '*** Invalid resident BDOS vector in XDOS ***','$'));
+      go to error;
+    end;
+    resbdos$base = high (res$remfl);
+    call move (3,.sctbfr+res$remfl-cur$top,.resbdos009);
+    call move (6,.sctbfr+res$remfl-cur$top+3,.resbdos012);
+  end;
+  else
+  do;
+    call load$reloc (.('RESBDOS SPR$'),.resbdos$base);
+    call Fx$Wr;
+    call move (3,.sctbfr(0).record(009),.resbdos009);
+    call move (6,.sctbfr(0).record(012),.resbdos012);
+    call load$reloc (.('XDOS    SPR$'),.xdos$base);
+  end;
   call move (3,.resbdos009,.sctbfr(0).record(009));
   call move (2,.sysdatadr,.sctbfr(0).record(012));
   call Fx$Wr;

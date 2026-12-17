@@ -201,6 +201,8 @@ crlf:
 
 terminate	equ	143
 
+; A terminating application reaches ENDP before switching instruction banks.
+	dseg
 	public	endp
 endp:
 	push	psw
@@ -216,6 +218,7 @@ endp:
 	pop	psw
 	ret
 
+	cseg
 	public	exitr
 	extrn	indisp
 exitr:
@@ -334,6 +337,8 @@ xjmptbl:
 	jmp	xdos
 	jmp	pdisp
 
+; CALL 5 reaches this entry with CS and DS still in the user bank.
+	dseg
 	public	xbdos
 xbdos:
 	public	mon1,mon2
@@ -342,14 +347,14 @@ mon2:
 	lhld	xbdosadr
 	pchl
 
-	dseg
 xbdosadr:
 	ds	2
 
-	ds	3	; make room for BDOS external jump table
-	ds	3
-
+; SYINIT uses the last six bytes of this page for the XDOS and PDISP
+; jumps. The link check requires RESVEC + 6 to equal the RESBDOS header.
 mpmtop:
-	db	0	; force byte at end of mpm nucleus module
+	ds	14	; align the following header to a page
+	public	resvec
+resvec:	ds	6
 
 	end

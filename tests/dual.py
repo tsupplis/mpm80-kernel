@@ -49,9 +49,9 @@ def check(folder):
             return screen
 
         def report(n):
-            screen = command('ver80', 'TPA Size (52.2K)', '0A>')
-            assert 'TPA Limit (0xD1FD)' in screen and 'Machine (8080)' in screen, screen
-            print(f'PASS console {n} has a 52.2K TPA', flush=True)
+            screen = command('ver80', 'TPA Size (56.2K)', '0A>')
+            assert 'TPA Limit (0xE1FD)' in screen and 'Machine (8080)' in screen, screen
+            print(f'PASS console {n} has a 56.2K TPA', flush=True)
 
         def editor_state():
             # Freeze guest time while comparing text, attributes, and the

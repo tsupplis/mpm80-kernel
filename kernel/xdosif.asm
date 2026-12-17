@@ -174,6 +174,7 @@ exitbnkxdos:
 ;
 ; Common/Banked XDOS Data Segment
 ;
+	dseg
 
 ;  declare MXProc$cqcb structure (
 ;    cqueue,

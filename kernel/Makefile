@@ -34,11 +34,11 @@ pcdisk.h86: pcdisks.lib
 %.bin: %.h86
 	$(H862BIN) $< $@
 
-# Place instruction-only XDOS modules below common memory. INIT and the
-# dispatcher contain tables that must be readable in every data bank.
+# One banked link places CSEG before the common data of both components.
+# Keep RBDOS last, directly after the dispatch slots owned by CLBDOS.
 MPM_OBJ = obj/mpm
-MPM_INPUTS = $(addprefix $(MPM_OBJ)/,gensys.com resbdos.spr bnkbdos.spr xdos.spr bnkxdos.spr tmp.spr)
-XDOS = ver datapg cli queue rlsmx rlsdev tick clock memmgr flag th lst mpm attach xdos dsptch patch clbdos xdosif
+MPM_INPUTS = $(addprefix $(MPM_OBJ)/,gensys.com bnkbdos.spr xdos.spr bnkxdos.spr tmp.spr)
+XDOS = ver datapg cli queue rlsmx rlsdev tick clock memmgr flag th lst mpm attach xdos dsptch patch xdosif clbdos rbdos
 ISIS ?= isis
 PLM80 = :F1:plm80
 ifdef PLM80DIR
@@ -58,7 +58,8 @@ $(MPM_OBJ)/gensys.com: gensys.plm sysdat.lit ldrlwr.asm x0100.asm Makefile | $(M
 	cd $(MPM_OBJ) && $(ISIS) :F3:locate gensys.mod to gensys.abs 'code(0100h)' 'stacksize(100)'
 	cd $(MPM_OBJ) && $(ISIS) :F3:objhex gensys.abs to gensys.hex && $(HEXCOM) gensys
 
-$(MPM_OBJ)/resbdos.asm: resbdos1.asm conbdos.asm | $(MPM_OBJ)
+# The short object name keeps LINK's command tail below 127 bytes.
+$(MPM_OBJ)/rbdos.asm: resbdos1.asm conbdos.asm | $(MPM_OBJ)
 	cat $^ > $@
 $(MPM_OBJ)/bnkbdos.asm: bnkbdos1.asm bdos30.asm | $(MPM_OBJ)
 	cat $^ > $@
@@ -67,7 +68,7 @@ $(MPM_OBJ)/%.asm: %.asm | $(MPM_OBJ)
 
 $(MPM_OBJ)/map80.lib: map80.lib | $(MPM_OBJ)
 	cp $< $@
-$(MPM_OBJ)/tmpsub.rel $(MPM_OBJ)/bnkbdos.rel $(MPM_OBJ)/xdos.rel $(MPM_OBJ)/resbdos.rel: $(MPM_OBJ)/map80.lib
+$(MPM_OBJ)/tmpsub.rel $(MPM_OBJ)/bnkbdos.rel $(MPM_OBJ)/xdos.rel $(MPM_OBJ)/rbdos.rel: $(MPM_OBJ)/map80.lib
 $(MPM_OBJ)/%.rel: $(MPM_OBJ)/%.asm Makefile
 	cd $(MPM_OBJ) && $(TNYLPO) -n ../../../dev/rmac80.com $*
 	test -s $@
@@ -81,7 +82,6 @@ $(MPM_OBJ)/veroff.lib: $(MPM_OBJ)/xdos.spr
 	         printf "veroff equ 0%sh\r\n",substr(a,3)}' $(@D)/xdos.sym > $@
 $(MPM_OBJ)/tmpsub.rel: $(MPM_OBJ)/veroff.lib
 $(MPM_OBJ)/tmp.spr: $(MPM_OBJ)/tmpsub.rel
-$(MPM_OBJ)/resbdos.spr: $(MPM_OBJ)/resbdos.rel
 $(MPM_OBJ)/bnkbdos.spr: $(MPM_OBJ)/bnkbdos.rel
 $(MPM_OBJ)/bnkxdos.spr: $(MPM_OBJ)/bnkxdos.rel
 # LINK treats readable stdin (including EOF) as a user abort.
@@ -100,11 +100,13 @@ layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
 	@fast=0; if { tail -c 13312 $<; cat v20bios.com; } | shasum -a 256 | grep -q '^$(COMMON_SHA) '; then \
 	    fast=1; else echo "New common modules. Using full bank copies."; fi; \
 	    printf 'fastcopy equ %s\r\n' "$$fast" > $@
-	# LINK offsets are relative to C400h. Even full copies require the
-	# startup stacks and live XDOS data to be in common memory.
+	# C400h-relative offsets. Common storage starts at +1E00h. SYINIT
+	# installs two jumps just below the aligned RESBDOS header at +2800h.
 	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i+=2) sym[$$i]=$$(i-1)} \
-	    END {a=sym["TOD"]; if(sym["STKTBL"]<"0E00" || sym["MXPROC"]<"0E00" || \
-	         a !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/ || a<"0E00" || a>"21FB") exit 1; \
+	    END {n=split("SYSDAT TOD STKTBL MXPROC ENDP XBDOS",s," "); \
+	         for(i=1;i<=n;i++) {a=sym[s[i]]; if("x"a<"x1E00" || "x"a>"x27F9") exit 1} \
+	         if(sym["RESVEC"]!="27FA" || sym["RESBAS"]!="2800" || sym["RESREM"]!="2809") exit 1; \
+	         a=sym["TOD"]; \
 	         printf "todoff equ 0%sh\r\n",a}' $(MPM_OBJ)/xdos.sym >> $@
 
 # XIOS occupies one absolute page. Reserve 20 bytes for its flag-set stack.
@@ -122,7 +124,7 @@ rsp:
 $(RSP_FILES): | rsp
 	test -s $@
 
-# Two TMPs, two application banks and common memory starting at D200h.
+# Two TMPs, two application banks and common memory starting at E200h.
 COMMON_PAGE := $(shell awk '{sub(/\r$$/,"")} $$1=="dualbas" && $$3 ~ /^0[0-9a-fA-F][0-9a-fA-F]00h$$/ {print substr($$3,2,2)}' map80.lib)
 SEGMENTS = y 2 $(COMMON_PAGE) n y y y y '' '00,$(COMMON_PAGE),00,01' '00,$(COMMON_PAGE),00,02' y
 $(MPM_OBJ)/mpm.sys: $(RSP_FILES) $(MPM_INPUTS) $(MPM_OBJ)/bnkxios.spr map80.lib Makefile
@@ -141,8 +143,8 @@ $(MPM_OBJ)/system.bin: $(MPM_OBJ)/mpm.sys Makefile
 	    my $$size = (0xf8 - $$s[16])*256; \
 	    die "GENSYS layout incompatible with mpm80.a86\n" unless \
 	      length($$_) >= 256 && length($$_) <= $$size && length($$_) == 128 * unpack("x120v", $$_) && \
-	      "@s[0,1,3,4,5,7,8,11,12,13,14,16,20,21,22,23]" eq "247 2 255 255 0 245 230 196 242 245 161 132 0 210 0 1" && \
-	      "@s[15,24,25,26,27,122,124,125,248,249,254,255]" eq "3 0 210 0 2 18 210 3 2 136 0 242" && \
+	      "@s[0,1,3,4,5,7,8,11,12,13,14,16,20,21,22,23]" eq "247 2 255 255 0 245 236 196 242 245 161 132 0 226 0 1" && \
+	      "@s[15,24,25,26,27,122,124,125,248,249,254,255]" eq "3 0 226 0 2 18 226 3 2 136 0 242" && \
 	      "@s[80,81,82,83,243]" eq "0 247 192 246 246"; \
 	    my $$data = substr($$_,0,256,""); \
 	    my $$img = ("\0" x ($$size - 256 - length($$_))) . join("",reverse unpack("(a128)*", $$_)) . $$data; \

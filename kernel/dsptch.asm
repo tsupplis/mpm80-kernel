@@ -950,6 +950,7 @@ noz80save:
 	JMP	@19
 
 ;        end; /* case */
+	dseg
 @29:
 	DW	@7
 	DW	@9
@@ -966,6 +967,7 @@ noz80save:
 	DW	@22
 	dw	@23
 	dw	@24
+	cseg
 @6:
 	CALL	INSERTPROCESS
 @7:

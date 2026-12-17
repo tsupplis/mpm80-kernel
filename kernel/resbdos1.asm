@@ -1,5 +1,5 @@
 	title	'MP/M II V2.0  Resident Portion of Banked BDOS'
-	cseg
+	dseg
 	maclib map80
 ;***************************************************************
 ;***************************************************************
@@ -22,6 +22,8 @@
 ;*/
 ;
 	org	0000h
+	public	resbas
+resbas:
 base	equ	$
 ;
 ;	XDOS jump table below BDOS origin
@@ -88,7 +90,8 @@ LSTATT		EQU	599
 	jmp	xbdos	;to xbdos handler
 	jmp	bios	;to bios jump table base address
 	JMP	SYINIT
-	JMP	REMOVE$FILES
+	public	resrem
+resrem:	JMP	REMOVE$FILES
 	JMP	SWITCH$USER
 	JMP	SWITCH$ZERO
 XREMOVE$FILES:
@@ -621,6 +624,9 @@ xdfctbl:
 	db fcbin+pfcbout	; 107=return serial number
 nxdf equ ($-xdfctbl)+100
 
+; SYSIN has selected bank zero for instruction fetches. Keep the
+; DMA state in common memory, addressed through the active DS.
+	cseg
 get$dma$add:
 	call rlr! lxi d,disksetdma! dad d! ret
 
@@ -639,6 +645,7 @@ shell:
 	pop psw! ora a! jz tst$wrt
 	jmp mult$io ; HL = .DMA
 ;
+	dseg
 shell$cnt:	db	0
 fx:		db	0
 shell$rr:	db	0,0,0
@@ -646,6 +653,7 @@ shell$rr:	db	0,0,0
 hold$dma:	dw	0
 shell$dma:	dw	0
 ;
+	cseg
 cbdos:
 	lda fx! mov c,a
 cbdos1:
@@ -768,5 +776,6 @@ chain:
 	;terminate the calling process
 	mvi c,terminate! lxi d,0ff00h! jmp xdos
 
+	dseg
 clipdname:
 	db 'cli     '

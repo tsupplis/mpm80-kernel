@@ -28,12 +28,12 @@ def prepare(folder):
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (ROOT / 'kernel/mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/spin.prl', '0:SPIN.PRL')
-    # A COM with its last record at D100h. Execute a BDOS call there,
-    # return to that same record, then RET through the CLI startup stack.
-    high = b'\xc3\x00\xd1'.ljust(0xd100 - 0x100, b'\0')  # JMP D100h
-    high += (b'\x11\x09\xd1\x0e\x09'  # LXI D,D109h / MVI C,9
-             b'\xcd\x05\x00\xc9'      # CALL 5 / RET
-             b'Running at D100h\r\n$').ljust(128, b'\0')
+    # Execute from the last full COM record, then RET through the CLI stack.
+    pc = 0xe100
+    high = (b'\xc3' + pc.to_bytes(2, 'little')).ljust(pc - 0x100, b'\0')  # JMP pc
+    code = b'\x11' + (pc+9).to_bytes(2, 'little')  # LXI D,message
+    code += b'\x0e\x09\xcd\x05\x00\xc9'  # MVI C,9 / CALL 5 / RET
+    high += (code + f'Running at {pc:04X}h\r\n$'.encode()).ljust(128, b'\0')
     (folder / 'high.com').write_bytes(high)
     run(*copy, 'raw.img', 'high.com', '0:HIGH.COM')
     (folder / 'demo.txt').write_bytes(b'editor\r\n\x1a')
@@ -74,8 +74,8 @@ def check(folder):
         assert warm[0] == 0xc3 and warm == con.read('1000:0', 3, limit) == con.read('2000:0', 3, limit)
         print('PASS both banks have the system warm-boot vector', flush=True)
         con.command('high')
-        con.wait('Running at D100h', prompt=True)
-        print('PASS 53,376-byte COM called BDOS from D100h and returned to TMP', flush=True)
+        con.wait('Running at E100h', prompt=True)
+        print('PASS 57,472-byte COM called BDOS from E100h and returned to TMP', flush=True)
         # Only A: is mounted. The resident commands must work from
         # user 1 without borrowing the other application bank.
         con.command('spin')
@@ -99,7 +99,7 @@ def check(folder):
         screen = con.wait('0A>', at_cursor=True)
         assert 'SPIN complete' not in screen and 'SPIN damaged' not in screen, screen
         con.command('ver80')
-        con.wait('TPA Limit (0xD1FD)', prompt=True)
+        con.wait('TPA Limit (0xE1FD)', prompt=True)
         print('PASS cross-console ABORT freed the bank and restored the prompt', flush=True)
         select(1)
         con.command('user 0')
@@ -132,12 +132,12 @@ def check(folder):
         print('PASS EDIX edited and saved while the other bank progressed', flush=True)
         con.command('spin')
         con.wait('SPIN running', at_cursor=True)
-        # Both SPIN instances leave the last 3,584 TPA bytes free. Give
-        # each a different pattern up to, but excluding, its XBDOS jump.
-        patterns = {'2000': bytes(range(256)) * 14, '1000': bytes(reversed(range(256))) * 14}
+        # Cover the original C3FDh boundary up to each bank's XBDOS jump.
+        pages = 30
+        patterns = {'2000': bytes(range(256)) * pages, '1000': bytes(reversed(range(256))) * pages}
         for seg, data in patterns.items():
             limit = time.monotonic() + 3
-            assert con.read(f'{seg}:6', 2, limit) == b'\xfd\xd1'
+            assert con.read(f'{seg}:6', 2, limit) == b'\xfd\xe1'
             (folder / 'pattern.bin').write_bytes(data)
             con.send(f'load "pattern.bin" bin {seg}:c3fd')
             assert con.read(f'{seg}:c3fd', len(data), limit) == data
@@ -151,7 +151,7 @@ def check(folder):
         print('PASS two CPU loops advanced across eight console switches', flush=True)
         for seg, data in patterns.items():
             assert con.read(f'{seg}:c3fd', len(data), time.monotonic() + 3) == data, seg
-        print('PASS both banks retained distinct data through D1FCh', flush=True)
+        print('PASS both banks retained distinct data through E1FCh', flush=True)
 
         limit = time.monotonic() + 35
         while time.monotonic() < limit:
