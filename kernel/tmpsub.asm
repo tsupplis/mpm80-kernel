@@ -1,6 +1,7 @@
 	title	'MP/M II V2.0 Terminal Message Processor & Submit'
 	name	'tmpsub'
 	maclib map80
+	maclib veroff
 	dseg
 @@tmpsub:
 	public	@@tmpsub
@@ -208,7 +209,7 @@ tmp:
 	lhld	sysdatadr
 	mvi	l,11	;offset to xdos base
 	mov	d,m
-	mvi     e,063h	;offset from base of ver module
+	mvi	e,veroff
 	mvi	c,9
 	call	bdos
 

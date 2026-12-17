@@ -74,6 +74,12 @@ $(MPM_OBJ)/%.rel: $(MPM_OBJ)/%.asm Makefile
 	! LC_ALL=C grep -aEq '^[A-Z?][[:space:]0-9A-F]' $(MPM_OBJ)/$*.prn
 
 $(MPM_OBJ)/xdos.spr: $(addprefix $(MPM_OBJ)/,$(addsuffix .rel,$(XDOS)))
+# TMP gets the XDOS base page from SYSDAT and the banner offset from LINK.
+$(MPM_OBJ)/veroff.lib: $(MPM_OBJ)/xdos.spr
+	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i+=2) if($$i=="VER") a=$$(i-1)} \
+	    END {if(a !~ /^00[0-9A-F][0-9A-F]$$/) exit 1; \
+	         printf "veroff equ 0%sh\r\n",substr(a,3)}' $(@D)/xdos.sym > $@
+$(MPM_OBJ)/tmpsub.rel: $(MPM_OBJ)/veroff.lib
 $(MPM_OBJ)/tmp.spr: $(MPM_OBJ)/tmpsub.rel
 $(MPM_OBJ)/resbdos.spr: $(MPM_OBJ)/resbdos.rel
 $(MPM_OBJ)/bnkbdos.spr: $(MPM_OBJ)/bnkbdos.rel

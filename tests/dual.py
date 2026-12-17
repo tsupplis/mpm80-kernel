@@ -96,6 +96,13 @@ def check(folder):
         else:
             raise AssertionError(f'Both consoles did not start\n{screen}')
         print('PASS console 0 stayed visible through both sign-ons', flush=True)
+        # TMP prints CR, LF, LF from the loader's final column on console 0
+        # and from the home position on console 1.
+        loader = next(i for i, row in enumerate(rows) if 'Loading CPM.SYS' in row)
+        for n, page, start in ((0, rows, loader), (1, hidden, 0)):
+            banner = [row.rstrip() for row in page[start+1:start+4]]
+            assert banner == ['', 'MP/M II V2.0', 'Copyright (C) 1981, Digital Research'], (n, banner)
+        print('PASS both TMP banners start in column zero after a blank line', flush=True)
         # The ROM returns the same scan for Alt+2 and Ctrl+Alt+2.
         # Neither Alt+2 nor the old Alt+F2 binding should leave console 0.
         con.send('key +Alt 2 -Alt')
