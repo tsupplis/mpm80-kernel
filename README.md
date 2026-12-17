@@ -265,6 +265,36 @@ The MP/M II sources come from the Digital Research source kit. The build uses
 local copies of the PC drivers and installed development tools. See
 [BUILD.md](BUILD.md) for prerequisites and test instructions.
 
+## Phantom files
+
+How do you hide a file in a directory? Give it a name nobody can see.
+
+A tip about `REN` sent us looking for one of these ghosts. We put a
+768-byte file called `ONE.TXT` on a test floppy and tried this with the
+original MP/M II command.
+
+```text
+0A>REN A:=ONE.TXT
+0A>
+```
+
+No complaint. No `ONE.TXT` either. We looked at the directory on disk
+and found the file exactly where we had left it. All eight characters of
+its name and all three characters of its extension were spaces.
+
+The clue was `A:`. It's a perfectly good answer to “Which drive?”
+The filename parser accepted it, padded the missing name with spaces
+and handed it to `REN`. The ghost still occupied disk space.
+
+We got it back by putting the drive on the other side of the equals sign.
+`REN SAVED.TXT=A:` gave the phantom a name again. All 768 bytes matched
+the original.
+
+Today's `REN` on MP/M-80 refuses a blank destination with
+`Not renamed: Invalid File`. The companion CP/M-80 and CP/M-86 ports
+also reject blank destinations. You can still rescue an old phantom
+on MP/M-80, but you can't make a new one with that trick.
+
 ## Companion projects
 
 | Project | Description |

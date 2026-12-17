@@ -487,10 +487,13 @@ start:
         call getpd;
         parse$fn.buff$adr = .tbuff(1);
         new$fcb$adr, parse$fn.fcb$adr = .fcb;
-        if (parse$fn.fcb$adr:=parse) <> 0FFFFh then do; /* old file */
+        if (parse$fn.fcb$adr:=parse) <> 0FFFFh then do; /* new file */
+            /* PARSE accepts a drive alone. REN needs a name and delimiter. */
+            if parse$fn.fcb$adr = 0 or new$fcb(1) = ' ' then
+                call bad$entry;
             parse$fn.buff$adr = parse$fn.fcb$adr + 1; /* skip delim */
             parse$fn.fcb$adr  = .cur$fcb;
-            parse$fn.fcb$adr = parse;                /* new file */
+            parse$fn.fcb$adr = parse;                /* old file */
             call move (8,.cur$fcb+16,.passwd);       /* password */
             end;
         if parse$fn.fcb$adr = 0ffffh then

@@ -66,7 +66,7 @@ ren.prl: ren.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "4a23b9faee1f6f9f0e78dd8173d48205e25a43d00ff53ac73b197170a36b842d  $(TOOLS)" | shasum -a 256 -c -
+	@echo "3b7485adee90a4bb53004d38c5ef8e569e16d7d808bb8204e29906a8d87532d0  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

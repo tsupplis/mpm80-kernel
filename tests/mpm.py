@@ -157,6 +157,12 @@ def check(folder):
         listing = s.split('Directory for User  3:')[-1]
         assert 'AREA3    TXT' in listing and 'VER80    PRL' not in listing, s
         command('user 0', 'User Number = 0', '0A>')
+        # A drive by itself parses successfully but has a blank filename.
+        # Run the target afterwards and verify the whole disk at shutdown.
+        con.command('ren a:=ver80.prl')
+        screen = con.wait('0A>ren a:=ver80.prl', prompt=True)
+        assert 'Not renamed: Invalid File' in screen, screen
+        print('PASS REN rejects a drive-only destination', flush=True)
         report = command('ver80', 'Machine (8080)', '0A>')
         for field in ('MP/M II Version (2.0)', 'BDOS Version (3.0)', 'TPA Limit (0xC1FD)',
                       'TPA Size (48.2K)'):
