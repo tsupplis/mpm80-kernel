@@ -19,12 +19,11 @@ ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 
 | `make dist` | Package the disk pairs, launcher and kernel in disks.zip |
 | `make clean` | Remove build outputs, including writable images |
 
-The media build checks the SHA-256 of `dev/mac80.com` and generates
-`media/mac80.com` for disk B. MAC 2.0 normally closes the listing or
-symbol file twice, which triggers MP/M's FCB checksum check and leaves
-HEX output unfinished. The disk B copy replaces the first CALL at
-2C8Bh with three NOPs and keeps the final close at 2CB6h. Kernel and
-command builds continue to use the original assembler.
+Disk B and the kernel and command builds use `dev/mac80.com` directly.
+This local revision of Digital Research MAC 2.0 displays `CP/M MACRO ASSEM 2.1`.
+The original double close triggered MP/M’s FCB checksum check and left
+HEX output unfinished. MAC80 2.1 replaces the call at 2C8Bh with three
+NOPs, keeps the final close at 2CB6h and updates the banner digit at 2CE6h.
 
 Run `make -C commands/edix check` for one command. Each command owns its
 Makefile, sources and bindings. The commands/ Makefile delegates to them.

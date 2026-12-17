@@ -121,8 +121,7 @@ def check(folder):
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed hexcom pip submit')
-    dev_files['mac80.com'] = ROOT / 'media/mac80.com'
-    for name in ('bascom.com baslib.rel bcload brun.com lib80.com link80.com mbasic80.com '
+    for name in ('bascom.com baslib.rel bcload brun.com lib80.com link80.com mac80.com mbasic80.com '
                  'msl80.com mslib80.com msm80.com obasic.com obslib.rel rmac80.com sid80.com').split():
         dev_files[name] = ROOT / 'dev' / name
     verify_disk('dev.img', dev_files)
@@ -218,6 +217,7 @@ def check(folder):
             con.command(line)
             screen = con.wait('0A>' + line, prompt=True)
             report = screen.split('0A>' + line)[-1]
+            assert 'CP/M MACRO ASSEM 2.1' in report, screen
             assert 'END OF ASSEMBLY' in report and 'Bdos Err' not in report, screen
         con.command('edix edit.txt')
         screen = con.wait('Ctrl-S save')

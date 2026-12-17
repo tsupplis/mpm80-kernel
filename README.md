@@ -199,7 +199,7 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | `HEXCOM NAME` | Convert `NAME.HEX` to `NAME.COM` |
 | `LIB80` | Digital Research relocatable library manager |
 | `LINK80` | Digital Research linker |
-| `MAC80` | Digital Research macro assembler for absolute code |
+| `MAC80` | Macro assembler for absolute code, local revision 2.1 of Digital Research MAC 2.0 |
 | `MBASIC80` | Microsoft BASIC-80 5.21 interpreter |
 | `MSL80` | Microsoft LINK-80 linker |
 | `MSLIB80` | Microsoft library manager |
