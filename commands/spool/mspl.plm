@@ -109,7 +109,8 @@ $include (fcb.lit)
   lo:
     procedure (char) public;
       declare char byte;
-      call mon1 (5,char);
+      /* Stop before any delete-after-print action if output fails. */
+      if mon2 (5,char) <> 0 then call mon1 (0,0);
     end lo;
 
   system$reset:
@@ -161,7 +162,7 @@ $include (fcb.lit)
       declare buf$base address;
       declare buffer based buf$base (1) structure (
         record (128) byte);
-      declare ok byte;
+      declare (ok,status) byte;
       declare i address;
 
       do forever;
@@ -169,7 +170,10 @@ $include (fcb.lit)
         ok = true;
         do while ok;
           call set$dma (.buffer(actbuf));
-          if (ok := (readbf (.fcb) = 0)) then
+          status = readbf (.fcb);
+          /* Only normal EOF permits delete after print. */
+          if status > 1 then call system$reset;
+          if (ok := (status = 0)) then
           do;
             ok = ((actbuf := actbuf+1) <> nmbufs);
           end;
@@ -192,7 +196,6 @@ $include (fcb.lit)
 
       call print$console$buffer (.(
              '- Enter STOPSPLR to abort the spooler',0dh,0ah,
-             '- Enter ATTACH SPOOL to re-attach console to spooler',0dh,0ah,
              '*** Spooler detaching from console ***','$'));
       ret = xdos (detach,0);
     end detach$msg;
@@ -202,7 +205,35 @@ $include (fcb.lit)
   declare (char,column,itab,jtab,i) byte;
 
   declare nxt$chr$adr address;
-  declare delim based nxt$chr$adr byte;
+  declare delim based nxt$chr$adr (1) byte;
+  declare remove boolean;
+
+  /* Both passes consume a complete file specification and its own [D].
+     Never pass a wildcard to BDOS delete. */
+  next$file:
+    procedure;
+      declare j byte;
+      declare name (11) byte at (.fcb.fn);
+      remove = false;
+      pcb.field$adr = nxt$chr$adr + 1;
+      nxt$chr$adr = xdosa (parse$fname,.pcb);
+      if (nxt$chr$adr = 0) or (nxt$chr$adr = 0ffffh) then return;
+      if delim(0) <> '[' then return;
+      if delim(1) <> 'D' then go to bad$option;
+      if delim(2) <> ']' then go to bad$option;
+      if name(0) = ' ' then go to bad$option;
+      do j = 0 to 10;
+        if name(j) = '?' then go to bad$option;
+      end;
+      remove = true;
+      nxt$chr$adr = nxt$chr$adr + 3;
+      if delim(0) = 0 then nxt$chr$adr = 0;
+      else if (delim(0) <> ' ') and (delim(0) <> ',') and
+              (delim(0) <> 09h) then go to bad$option;
+      return;
+    bad$option:
+      nxt$chr$adr = 0ffffh;
+    end next$file;
 
   declare spool$msg (1) byte at (.tbuff-1);
 
@@ -226,10 +257,9 @@ start:
 
   call print$console$buffer (.(
     'MP/M II V2.0  Spooler',0dh,0ah,'$'));
-  nxt$chr$adr = .tbuff;		/* make sure files exit */
+  nxt$chr$adr = .tbuff;		/* check all files before detaching */
   do while (nxt$chr$adr <> 0);
-    pcb.field$adr = nxt$chr$adr + 1;
-    nxt$chr$adr = xdosa (parse$fname,.pcb);
+    call next$file;
     if nxt$chr$adr = 0FFFFH then
     do;
       call print$console$buffer(.(0dh,0ah,
@@ -269,6 +299,12 @@ start:
     call system$reset;
   end;
 
+  /* Check the selected list device before detaching from the console. */
+  if mon2 (52,0200h + xdos (get$list$nmb,0)) = 0 then
+  do;
+    call print$console$buffer (.('Printer not ready',0dh,0ah,'$'));
+    call system$reset;
+  end;
   nmbufs = shr((maxb-.buffer),8);
   if xdos (cond$attach$list,0) = 0ffh then
   do;
@@ -285,8 +321,7 @@ start:
   nxt$chr$adr = .tbuff;
   do while (nxt$chr$adr <> 0) and
            (nxt$chr$adr <> 0FFFFH);
-    pcb.field$adr = nxt$chr$adr + 1;
-    nxt$chr$adr = xdosa (parse$fname,.pcb);
+    call next$file;
     if nxt$chr$adr <> 0FFFFH then
     do;
       fcb.fn(5) = (fcb.fn(5) or 80h);
@@ -295,26 +330,10 @@ start:
         fcb.nr = 0;
         call copy$file(.buffer);
         call free$drives;
-	if (nxt$chr$adr <> 0) and
-           (delim = '[') then
+        if remove then
         do;
-          pcb.field$adr = nxt$chr$adr + 1;
-          pcb.fcb$adr = .dummy$buffer;
-          nxt$chr$adr = xdosa (parse$fname,.pcb);
-          if nxt$chr$adr <> 0ffffh then
-          do;
-            if dummy$buffer(1) = 'D' then
-            do;
-              fcb.ex = 0;
-              call delete$file (.fcb);
-            end;
-            if (nxt$chr$adr <> 0) and
-               (delim <> ']') then
-            do;
-              nxt$chr$adr = 0ffffh;
-            end;
-          end;
-          pcb.fcb$adr = .fcb;
+          fcb.ex = 0;
+          call delete$file (.fcb);
         end;
       end;
     end;

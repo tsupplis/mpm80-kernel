@@ -1,10 +1,14 @@
 ; CALLN interface. A/AL selects a service and carries its result.
-; BC/CX, DE/DX and HL/BX are preserved. Guest pointers use the active
+; Preserve BC/CX, DE/DX and HL/BX except for nreader's HL result. Guest pointers use the active
 ; bank unless a direct record transfer explicitly selects another.
 natint  equ 82h
 nstat   equ 2   ; D console -> A ready
 nkey    equ 3   ; D console -> A key, zero if none
 nput    equ 4   ; D console, C character, resume after CALLN
+nlist   equ 5   ; D printer, C byte -> A zero sent, one busy, FFh error
+npunch  equ 6   ; C byte -> A zero sent, one busy, FFh error
+nreader equ 7   ; HL = 00xx byte, 0100h empty, FFFFh error. A = L
+nlstst  equ 8   ; D printer -> A FFh if ready
 nsel    equ 9   ; C drive, B login, HL/DE DPBs -> A drive class or zero
 ntrk    equ 10  ; BC logical track
 nsec    equ 11  ; BC logical record
@@ -12,7 +16,7 @@ ndma    equ 12  ; BC DMA offset
 nread   equ 13  ; read one record -> A zero or one (error)
 nwrit   equ 14  ; write one record -> same status
 nbank   equ 15  ; C bank -> select data and stack, execute system code
-nwarm   equ 16  ; publish bank zero's warm boot vector
+nwarm   equ 16  ; copy warm boot and breakpoint jumps (C = RST number)
 nstart  equ 17  ; start delay ticks
 nstop   equ 18  ; stop delay ticks
 nflag   equ 19  ; A zero, one (delay) or two (second)

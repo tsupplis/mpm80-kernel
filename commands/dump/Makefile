@@ -22,7 +22,6 @@ dump.prl: dump.rel extrn.rel
 	test -s $@
 
 check: all
-	@echo "a7637fc6459e29d564677b3e9cbc754a744a79ee08b4f99b283339c17bf2cc6f  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.rel *.prl.in

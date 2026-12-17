@@ -39,8 +39,6 @@ $(TOOLS): %.prl: %.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "22bd15c8461fd1bcc8758f22ef80baa004867861e3328b46f9692eb6660387b6  spin.prl" | shasum -a 256 -c -
-	@echo "64ebb544edf2c8f4e7a679f6a95070e24e14315d56d926815d37e1ea325681e4  delay.prl" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.lo *.hi

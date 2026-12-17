@@ -1,0 +1,128 @@
+; Nonblocking PC character devices. Use the ROM's equipment addresses.
+; No bank selection, scheduler or guest memory references here.
+	cseg
+	include svc80.lib
+	include pcio.lib
+	org	portorg
+	jmp	ports
+	jmp	init
+
+; COM1, 9600 8N1. Poll the UART without installing an interrupt handler.
+; The BIOS equipment table is authoritative even when the port is absent.
+init:	mov	bx,40h
+	mov	es,bx
+	mov	dx,es:word ptr .0
+	mov	com1,dx
+	or	dx,dx
+	jz	noport
+	inc	dx
+	xor	al,al
+	out	dx,al		; disable UART interrupts
+	add	dx,2
+	mov	al,80h
+	out	dx,al		; enable divisor latch
+	mov	dx,com1
+	mov	al,12
+	out	dx,al
+	inc	dx
+	xor	al,al
+	out	dx,al
+	add	dx,2
+	mov	al,3
+	out	dx,al		; eight data bits, one stop, no parity
+	inc	dx
+	out	dx,al		; DTR and RTS
+noport:	ret
+com1	dw	0
+
+ports:	mov	bx,40h
+	mov	es,bx
+	cmp	al,nlstst
+	je	liststat
+	cmp	al,npunch
+	je	send
+	cmp	al,nreader
+	je	receive
+	cmp	al,nlist
+	jne	failed
+	call	ready
+	jnz	error
+	; Write the data latch, then pulse STROBE with INIT and SELECT high.
+	dec	dx
+	mov	al,cl
+	out	dx,al
+	inc	dx
+	inc	dx
+	mov	al,0dh
+	out	dx,al
+	mov	al,0ch
+	out	dx,al
+	xor	al,al
+error:	ret
+
+liststat:
+	call	ready
+	mov	al,0
+	jnz	error
+	dec	al
+	ret
+
+; D = MP/M list number. Only list 0 is configured. Return Z on ready,
+; AL=1 on busy or FFh on absent port, deselection, paper out or error.
+ready:	or	dh,dh
+	jnz	failed
+	mov	dx,es:word ptr .8
+	or	dx,dx
+	jz	failed
+	inc	dx
+	in	al,dx
+	mov	ah,al
+	and	al,38h
+	cmp	al,18h
+	jne	failed
+	test	ah,80h
+	mov	al,1
+	jz	busy
+	xor	al,al
+	ret
+busy:	or	al,al
+	ret
+failed:	mov	al,0ffh
+	or	al,al
+	ret
+
+send:	mov	dx,com1
+	or	dx,dx
+	jz	absent
+	add	dx,5
+	in	al,dx
+	test	al,20h
+	mov	al,1
+	jz	error
+	mov	dx,com1
+	mov	al,cl
+	out	dx,al
+	xor	al,al
+	ret
+
+receive:
+	mov	dx,com1
+	or	dx,dx
+	jz	absent
+	add	dx,5
+	in	al,dx
+	test	al,1eh		; overrun, parity, framing or break
+	jnz	rxerror
+	test	al,1
+	mov	ax,0100h
+	jz	error
+	mov	dx,com1
+	in	al,dx
+	xor	ah,ah
+	ret
+rxerror:
+	mov	dx,com1
+	in	al,dx		; discard a damaged byte
+absent:	mov	ax,0ffffh
+	ret
+	end

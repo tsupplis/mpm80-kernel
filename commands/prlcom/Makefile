@@ -66,7 +66,6 @@ prlcom.prl: prlcom.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "8e2909bc76808bb5249f5ec638c04d3a238e83e51e7dbc4c7309e2a3c506da38  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

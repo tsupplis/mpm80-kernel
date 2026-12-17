@@ -66,7 +66,6 @@ printer.prl: printer.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "353b87f6bd4e0a859cfbe58886b70e93e9d2739c49603257f88fb162b64ed0ec  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

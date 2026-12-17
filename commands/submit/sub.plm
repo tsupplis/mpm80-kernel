@@ -293,8 +293,10 @@ getsource: procedure byte;
 
 writebuff: procedure;
     /* write the contents of the buffer to disk */
-    if write$record(.dfcb) <> 0 then /* error */
+    if write$record(.dfcb) <> 0 then do;
+        call delete$file(.dfcb);
         call error(.('disk write error$'));
+        end;
     end writebuff;
 
 declare rbuff(1) byte at (.minimum$buffer), /* jcl buffer */
@@ -463,8 +465,10 @@ fillrbuff: procedure;
              end;
            end; /* of line or input file - compute length */
            reading = (b=cr);
-           call putrbuff(rlen); /* store length */
+           if rlen <> 0 then call putrbuff(rlen);
          end;
+    /* GETRBUFF decrements before reading, even if EOF follows text. */
+    rbp = rbp + 1;
     /* entire file has been read and processed */
     end fillrbuff;
 
@@ -492,7 +496,10 @@ makefile: procedure;
         call writebuff;
         end;
     if close$file(.dfcb) = 255
-      then call error(.('close error$'));
+      then do;
+        call delete$file(.dfcb);
+        call error(.('close error$'));
+        end;
       else subflg(cur$console) = (getuser or 1111$0000b);
     end makefile;
 

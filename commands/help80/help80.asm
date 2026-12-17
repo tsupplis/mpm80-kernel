@@ -79,7 +79,7 @@ menu:   db      'MP/M-80 II   Command help',cr,lf,cr,lf
         db      '  Files       DIR   SDIR   TYPE   MORE   DUMP',cr,lf
         db      '              PIP   REN    ERA    ERAQ   SET',cr,lf
         db      '  Editing     ED    EDIX',cr,lf
-        db      '  Disks       SHOW  STAT   DSKRESET  DFORM',cr,lf
+        db      '  Disks       SHOW  STAT   DSKRESET  DFORM  HDMAINT',cr,lf
         db      '  Console     USER  CONSOLE  CLS   HELP80   VER80',cr,lf
         db      '  Processes   MPMSTAT   ABORT   TOD   SCHED   SUBMIT',cr,lf
         db      '  Tools       ASM80   HEXCOM   PRLCOM   RDT',cr,lf
@@ -123,6 +123,9 @@ topics: db      'ABORT name [console]',cr,lf
         db      'ERAQ filespec',cr,lf
         db      'Ask before erasing each matching file.',cr,lf
         db      '  ERAQ *.BAK',cr,lf,'$'
+        db      'HDMAINT',cr,lf
+        db      'Prepare or inspect a hard disk. Use its MP/M drive letter.',cr,lf
+        db      'Boot from floppy to edit. Back up the disk before writing.',cr,lf,'$'
         db      'HELP80 [command]',cr,lf
         db      'List the commands on disk A or look up one command.',cr,lf
         db      '  HELP80 REN     Show how to rename a file.',cr,lf,'$'
@@ -138,9 +141,12 @@ topics: db      'ABORT name [console]',cr,lf
         db      'PIP destination=source',cr,lf
         db      'Copy files. Put the destination first.',cr,lf
         db      '  PIP COPY.TXT=SEED.TXT',cr,lf
-        db      '  PIP B:=*.ASM   Copy all matching sources to drive B.',cr,lf,'$'
+        db      '  PIP B:=*.ASM   Copy all matching sources to drive B.',cr,lf
+        db      '  PIP LST:=NOTES.TXT   Print on LPT1.',cr,lf
+        db      '  PIP RX.TXT=RDR:      Read COM1 until Ctrl-Z.',cr,lf
+        db      '  PIP PUN:=NOTES.TXT   Punch to COM1 with NUL padding.',cr,lf,'$'
         db      'PRINTER [number]',cr,lf
-        db      'Display or select the logical printer for this console.',cr,lf
+        db      'Display or select printer 0 (LPT1) for this console.',cr,lf
         db      '  PRINTER 0',cr,lf,'$'
         db      'PRLCOM name',cr,lf
         db      'Convert a relocatable PRL to a COM program.',cr,lf
@@ -151,7 +157,7 @@ topics: db      'ABORT name [console]',cr,lf
         db      'Rename a file on the same drive. Give the new name first.',cr,lf
         db      '  REN NEW.TXT=OLD.TXT',cr,lf,'$'
         db      'SCHED MM/DD/YY HH:MM command',cr,lf
-        db      'Schedule a command. Check the clock with TOD first.',cr,lf
+        db      'Schedule up to 62 command characters. Check TOD first.',cr,lf
         db      '  SCHED 12/31/26 18:00 VER80',cr,lf,'$'
         db      'SDIR [filespec] [options]',cr,lf
         db      'List detailed directory entries. Options use square brackets.',cr,lf
@@ -165,13 +171,13 @@ topics: db      'ABORT name [console]',cr,lf
         db      'Display disk space and drive status.',cr,lf
         db      '  SHOW A:        Show free space on drive A.',cr,lf,'$'
         db      'SPOOL filename',cr,lf
-        db      'Queue a file. Use PRINTER to select a list device.',cr,lf
+        db      'Print in the background. Append [D] to delete after printing.',cr,lf
         db      '  SPOOL NOTES.TXT',cr,lf,'$'
         db      'STAT [filespec]',cr,lf
         db      'Display disk or file statistics.',cr,lf
         db      '  STAT *.ASM',cr,lf,'$'
         db      'STOPSPLR [console]',cr,lf
-        db      'Stop the spooler for the current or specified console.',cr,lf
+        db      'Stop the current spooler or specify one console digit.',cr,lf
         db      '  STOPSPLR 0',cr,lf,'$'
         db      'SUBMIT name [arguments]',cr,lf
         db      'Run a text file of commands, one per line.',cr,lf

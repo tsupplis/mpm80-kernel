@@ -85,9 +85,9 @@ $include (proces.lit)
 
         if (string(0) := string(0) - '0') < 10 then
         do;
-          if string(1) <> ' '
+          if string(1) = ' ' then return string(0);
+          if string(1) >= '0' and string(1) <= '9' and string(2) = ' '
             then return string(0)*10 + (string(1)-'0');
-            else return string(0);
         end;
         return 254;
     end ASCII$to$int;
@@ -109,6 +109,9 @@ $include (proces.lit)
         end;
     end int$to$ASCII;
 
+  /* SYSDAT byte 197 is the GENSYS printer count. */
+  declare count$adr address;
+  declare printer$count based count$adr byte;
   declare datapgadr address;
   declare datapg based datapgadr address;
 
@@ -143,7 +146,8 @@ $include (proces.lit)
     else
     /* assigning list number */
     do;
-      if (list$nmb := ASCII$to$int(.fcb(1))) < 16 then
+      count$adr = sys$dat$adr + 197;
+      if (list$nmb := ASCII$to$int(.fcb(1))) < printer$count then
       do;
         console = who$con + '0';
         datapgadr = sys$dat$adr + 252;

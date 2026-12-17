@@ -1003,7 +1003,7 @@ end search;
 pstart:
     /* Copy the drive and 8.3 name from the CCP-provided FCB. */
     call move(12, .fcb, .dest);
-    if dest(1) = ' ' then go to invalid;
+    if dest(1) = ' ' or fcb(16) <> 0 or fcb(17) <> ' ' then go to invalid;
     do i = 1 to 11;
         if dest(i) = '?' then go to invalid;
     end;

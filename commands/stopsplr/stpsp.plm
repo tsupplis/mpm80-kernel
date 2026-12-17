@@ -24,7 +24,9 @@ $include (copyrt.lit)
     0c3h,
     .start-3);
 
-  declare fcb (1) byte external;
+  declare tbuff (1) byte external;
+  declare (i,digit) byte;
+  declare invalid label;
   mon1:
     procedure (func,info) external;
       declare func byte;
@@ -76,23 +78,29 @@ $include (copyrt.lit)
 
 start:
 
-  if fcb(1) = ' ' then
-  do;
-    abort$param$block.console = console$number;
+  /* A console is one hex digit. Check the tail before aborting a job. */
+  i = 1;
+  do while tbuff(i) = ' ';
+    i = i + 1;
   end;
+  if tbuff(i) = 0 then abort$param$block.console = console$number;
   else
   do;
-    if (fcb(1):=fcb(1)-'0') > 9 then
-    do;
-      fcb(1) = fcb(1) + '0' - 'A' + 10;
+    digit = tbuff(i);
+    if (digit >= '0') and (digit <= '9') then digit = digit - '0';
+    else if (digit >= 'A') and (digit <= 'F') then digit = digit - 'A' + 10;
+    else go to invalid;
+    i = i + 1;
+    do while tbuff(i) = ' ';
+      i = i + 1;
     end;
-    abort$param$block.console = fcb(1);
+    if tbuff(i) <> 0 then go to invalid;
+    abort$param$block.console = digit;
   end;
   if abort$process (.abort$param$block) = 0 then
   do;
-    do while abort$process (.abort$param$block) = 0;
-      ;
-    end;
+    /* XDOS has queued termination. A second abort before dispatch
+       would push another return address onto the same process stack. */
     call print$console$buffer (.(
            'Spooler aborted','$'));
   end;
@@ -101,6 +109,10 @@ start:
     call print$console$buffer (.(
            'Spooler not running','$'));
   end;
+  call system$reset;
+
+invalid:
+  call print$console$buffer (.('Invalid console number','$'));
   call system$reset;
 
 end stopsplr;

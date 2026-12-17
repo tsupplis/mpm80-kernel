@@ -1189,7 +1189,7 @@ prstatus: procedure;
 userstatus: procedure;
     /* display active user numbers */
     declare i byte;
-    declare user(15) byte;
+    declare user(16) byte;
     declare ufcb(*) byte data ('????????????',0,0,0);
 
     call crlf;

@@ -564,7 +564,8 @@ start:
         active$usr$vector = 0;           /* users active on cur$drv      */
         cur$usr = get$nxt(.usr$vector);  /* get first user num and mask  */
         get$all$dir$entries = false;     /* off it off                   */
-        if usr$vector <> 0 then          /* find high water mark if      */
+        /* SHORT prints matches directly, so each scan must stay in one user. */
+        if format <> form$short and usr$vector <> 0 then
         do;                              /* more than one user requested */
             fcb(f$drvusr) = '?';
             i = search$first(.fcb);  /* get first directory entry      */

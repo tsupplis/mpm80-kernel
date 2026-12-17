@@ -382,6 +382,8 @@ tod$ASCII:
 
   fill$entry:
     procedure;
+      declare command based ret (1) byte;
+      declare n byte;
 
       new$entry.cli$command(0) = shl (mon2 (25,0),4)
                                     + mon2 (32,0ffh);
@@ -390,10 +392,24 @@ tod$ASCII:
       call tod$ASCII (.lcltod);
       if ret <> 0ffffh then
       do;
-        new$entry.cli$command(64) = 0dh;
-        ret = ret + 1;
-        call move (63-(ret-.lcltod.min),ret,
-                   .new$entry.cli$command(2));
+        /* Skip only separators. Never submit a partial command. */
+        msg$adr = .('Missing command separator or command','$');
+        if command(0) <> ' ' then go to error;
+        do while command(0) = ' ';
+          ret = ret + 1;
+        end;
+        if command(0) = 0 then go to error;
+        n = 0;
+        do while command(n) <> 0;
+          if n = 62 then
+          do;
+            msg$adr = .('Command exceeds 62 characters','$');
+            go to error;
+          end;
+          n = n + 1;
+        end;
+        /* Include the CLI terminator after the two routing bytes. */
+        call move (n+1,ret,.new$entry.cli$command(2));
         new$entry.date = lcltod.date;
         new$entry.hrs = lcltod.hrs;
         new$entry.min = lcltod.min;

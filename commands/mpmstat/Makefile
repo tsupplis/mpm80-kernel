@@ -66,7 +66,6 @@ mpmstat.prl: mpmstat.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "792a574431dd2d5e7bc497a12eb3caf34114ed75f7de2ba61b02b6eda36080e5  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

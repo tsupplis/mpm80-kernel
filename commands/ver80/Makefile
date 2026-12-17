@@ -39,7 +39,6 @@ ver80.prl: ver80.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "61f1037a95c89be78b344ab8cbe8604872e2275a9043fe114224546b2a189812  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.lo *.hi

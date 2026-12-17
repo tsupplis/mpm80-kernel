@@ -1,0 +1,214 @@
+part: do;
+/* IBM primary partitions. Ranges are half-open in cylinders. Reserve
+   every cylinder touched by a foreign entry, including extended containers.
+   DBh boundaries are cylinder-aligned except for the MBR at LBA zero. */
+declare mbr(512) byte public;
+declare slot(4) structure(flag byte, head byte, sec byte, cyl byte,
+    kind byte, endhead byte, endsec byte, endcyl byte,
+    base address, basehi address, size address, sizehi address) at(.mbr(446));
+declare first(4) address public, limit(4) address public;
+declare (empty, dr, active, blank) byte public;
+declare (gap, avail, cyls, spc) address public;
+declare (heads, spt) byte public;
+declare stages(7168) byte external;
+
+/* Divide a 32-bit LBA by the sectors per cylinder. The ROM exposes
+   at most 1024 cylinders, so even corrupt LBAs take bounded time. */
+declare residue address;
+cylinder: procedure(lo, hi) address;
+    declare (lo, hi, n) address;
+    n = 0;
+    do while (hi <> 0 or lo >= spc) and n <= cyls;
+        if lo < spc then hi = hi - 1;
+        lo = lo - spc;
+        n = n + 1;
+    end;
+    residue = lo;
+    return n;
+end cylinder;
+
+packed: procedure(c, s) byte;
+    declare c address, s byte;
+    return shl(high(c),6) or s;
+end packed;
+
+/* Bound both the relative loader sector and the allocation vector. */
+capacity: procedure(n) address;
+    declare (n,bound) address;
+    bound = 1 + 65535 / spc;
+    if bound > 2 + 64512 / spc then bound = 2 + 64512 / spc;
+    if n > bound then return bound;
+    return n;
+end capacity;
+
+room: procedure(c) address public;
+    declare (c,stopc) address, i byte;
+    if c = 0 or c >= cyls then return 0;
+    stopc = cyls;
+    do i = 0 to 3;
+        if first(i) <= c and limit(i) > c then return 0;
+        if first(i) > c and first(i) < stopc then stopc = first(i);
+    end;
+    return capacity(stopc-c);
+end room;
+
+/* Compare exact 32-bit sector ranges before rounding for allocation.
+   Foreign partitions can meet within the same cylinder. */
+declare endlo(4) address, endhi(4) address;
+beforeend: procedure(i,j) byte;
+    declare (i,j) byte;
+    if slot(i).basehi <> endhi(j) then return slot(i).basehi < endhi(j);
+    return slot(i).base < endlo(j);
+end beforeend;
+
+inspect: procedure byte public;
+    declare (i,j,free,bootsec) byte, (p,n,lo,hi) address;
+    if heads = 0 or heads > 16 or spt < 16 or cyls < 4 then return 0;
+    spc = double(heads) * spt;
+    empty, dr, active = 4;
+    blank = 0;
+    if mbr(510) <> 55h or mbr(511) <> 0aah then do;
+        if mbr(0) <> 0 and mbr(0) <> 0e5h and mbr(0) <> 0f6h then return 0;
+        do p = 1 to 511;
+            if mbr(p) <> mbr(0) then return 0;
+        end;
+        blank = 1;
+        call move(512,.stages,.mbr);
+    end;
+
+    do i = 0 to 3;
+        first(i), limit(i) = 0;
+        if slot(i).kind = 0 then do;
+            p = 446 + double(i)*16;
+            do j = 0 to 15;
+                if mbr(p+j) <> 0 then return 0;
+            end;
+            if empty = 4 then empty = i;
+        end;
+        else do;
+            if slot(i).kind = 0eeh then return 0;
+            if slot(i).flag <> 0 then do;
+                if active <> 4 or slot(i).flag <> 80h then return 0;
+                active = i;
+            end;
+            lo = slot(i).base;
+            hi = slot(i).basehi;
+            if (lo or hi) = 0 then return 0;
+            first(i) = cylinder(lo,hi);
+            if first(i) >= cyls then return 0;
+            if slot(i).kind = 0dbh then do;
+                bootsec = 1;
+                if first(i) = 0 then bootsec = 2;
+                if dr <> 4 or residue <> bootsec-1 then return 0;
+                dr = i;
+            end;
+            /* Both operands must fit the largest possible CHS disk. */
+            if slot(i).sizehi > 15 or (slot(i).size or slot(i).sizehi) = 0 then return 0;
+            lo = lo + slot(i).size;
+            if lo < slot(i).size then hi = hi + 1;
+            endlo(i) = lo;
+            endhi(i) = hi + slot(i).sizehi;
+            j = 0;
+            do while j < i;
+                if slot(j).kind <> 0 then
+                    if beforeend(i,j) and beforeend(j,i) then return 0;
+                j = j+1;
+            end;
+            limit(i) = cylinder(endlo(i),endhi(i));
+            if residue <> 0 then do;
+                if dr = i then return 0;
+                limit(i) = limit(i) + 1;
+            end;
+            if limit(i) > cyls then return 0;
+            if dr = i then do;
+                if slot(i).head <> 0 or slot(i).sec <> packed(first(i),bootsec)
+                    or slot(i).cyl <> low(first(i)) then return 0;
+            end;
+        end;
+    end;
+    /* A signature alone does not distinguish an empty partition table
+       from a filesystem boot sector. Only reuse our own empty MBR, or
+       initialize an otherwise zero-filled sector with a signature. */
+    if empty = 0 and (limit(1) or limit(2) or limit(3)) = 0 then do;
+        if mbr(0) = 0 then do;
+            do p = 1 to 445;
+                if mbr(p) <> 0 then return 0;
+            end;
+            blank = 1;
+            call move(512,.stages,.mbr);
+        end;
+        else do p = 0 to 439;
+            if mbr(p) <> stages(p) then return 0;
+        end;
+    end;
+    /* New partitions start on whole cylinders after cylinder zero. */
+    gap, avail, n = 0;
+    do p = 0 to cyls-1;
+        free = 1;
+        do i = 0 to 3;
+            if p >= first(i) and p < limit(i) then free = 0;
+        end;
+        if free and p <> 0 then n = n + 1;
+        else n = 0;
+        if n > avail then do;
+            avail = n;
+            gap = p + 1 - n;
+        end;
+    end;
+    /* Leave one system and one spare cylinder. Keep the loader's
+       relative sector number below 65536, and allocation at 31.5 MiB. */
+    avail = capacity(avail);
+    return 1;
+end inspect;
+
+/* The MBR uses CHS. Never redirect it to a foreign partition whose
+   CHS start points somewhere other than its LBA, or to a container. */
+bootable: procedure(i) byte public;
+    declare (i,sec) byte;
+    if i > 3 then return 0;
+    if slot(i).kind = 0 or slot(i).kind = 5 or slot(i).kind = 0fh
+        or slot(i).kind = 85h then return 0;
+    sec = slot(i).sec and 63;
+    if sec = 0 or sec > spt or slot(i).head >= heads then return 0;
+    if cylinder(slot(i).base,slot(i).basehi) <> first(i) then return 0;
+    return slot(i).sec = packed(first(i),sec) and slot(i).cyl = low(first(i))
+        and residue = double(slot(i).head)*spt+sec-1;
+end bootable;
+
+activate: procedure(i) public;
+    declare i byte;
+    if active < 4 then slot(active).flag = 0;
+    slot(i).flag = 80h;
+end activate;
+
+remove: procedure public;
+    declare i byte, p address;
+    p = 446 + double(dr)*16;
+    do i = 0 to 15;
+        mbr(p+i) = 0;
+    end;
+end remove;
+
+create: procedure(count) public;
+    declare (count,last,p,lo,hi) address;
+    dr = empty;
+    last = gap + count - 1;
+    slot(dr).kind = 0dbh;
+    slot(dr).sec = packed(gap,1);
+    slot(dr).cyl = low(gap);
+    slot(dr).endhead = heads-1;
+    slot(dr).endsec = packed(last,spt);
+    slot(dr).endcyl = low(last);
+    lo, hi = 0;
+    do p = 1 to gap;
+        lo = lo + spc;
+        if lo < spc then hi = hi + 1;
+    end;
+    slot(dr).base = lo;
+    slot(dr).basehi = hi;
+    lo = count * spc;
+    slot(dr).size = lo;
+    if lo < spc then slot(dr).sizehi = 1;
+    if active = 4 then call activate(dr);
+end create;
+end part;

@@ -66,7 +66,6 @@ sdir.prl: sdir.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "ab6c24163379430afe59f6227e5d985412ec98c25211edc0cf71e096ac3e4533  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

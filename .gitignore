@@ -10,6 +10,7 @@
 /kernel/xios.com
 /kernel/rsp/obj/
 /media/rom/*.rom
+/media/printer.txt
 /media/mpm80-*.img
 /mpm80-*.img
 /disks.zip
@@ -34,6 +35,9 @@ __pycache__/
 /commands/*/*.lo
 /commands/*/*.prl.in
 /commands/*/x0200.asm
+/commands/hdmaint/*.h86
+/commands/hdmaint/*.f86
+/commands/hdmaint/hdboot.asm
 /tests/spin/*.com
 /tests/spin/*.bin
 /tests/spin/*.hex

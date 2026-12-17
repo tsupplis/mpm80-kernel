@@ -81,18 +81,15 @@ start:
     end;
     else
     do;
-      if (fcb16(1):=fcb16(1)-'0') > 9 then
-      do;
-        fcb16(1) = fcb16(1) + '0' - 'A' + 10;
-      end;
-      abort$pb.console = fcb16(1);
+      /* A console is a single digit. Reject a longer field before XDOS. */
+      if (fcb16(1)-'0') > 9 or fcb16(2) <> ' ' or fcb16(9) <> ' ' then
+        goto failed;
+      abort$pb.console = fcb16(1)-'0';
     end;
     call move (8,.fcb(1),.abort$pb.pname);
-    if abort$process (.abort$pb) = 0ffh then
-    do;
-      call print$console$buffer (.(
-        'Abort failed.','$'));
-    end;
+    if abort$process (.abort$pb) <> 0ffh then call terminate;
+failed:
+    call print$console$buffer (.('Abort failed.','$'));
     call terminate;
   end;
 

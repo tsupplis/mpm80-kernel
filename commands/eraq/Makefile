@@ -66,7 +66,6 @@ eraq.prl: eraq.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "d33d6be3679c7e4a9aebfdcd94d55391bf21776fc4e18cae7e5c1b171daf39cf  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

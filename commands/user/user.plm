@@ -80,13 +80,11 @@ $include (proces.lit)
       declare string$adr address;
       declare string based string$adr (1) byte;
 
-        if (string(0) := string(0) - '0') < 10 then
-        do;
-          if string(1) <> ' '
-            then return string(0)*10 + (string(1)-'0');
-            else return string(0);
-        end;
-        return 254;
+        /* Check the whole numeric field, leaving separate arguments alone. */
+        if (string(0)-'0') > 9 then return 254;
+        if string(1) = ' ' then return string(0)-'0';
+        if (string(1)-'0') > 9 or string(2) <> ' ' then return 254;
+        return (string(0)-'0')*10 + (string(1)-'0');
     end ASCII$to$int;
 
   int$to$ASCII:

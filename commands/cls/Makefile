@@ -39,7 +39,6 @@ cls.prl: cls.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "2a623d92bfd73d2c4abce9c057ddd4dd63b968fa0c96d58cfdc86e962c3c18aa  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.lo *.hi

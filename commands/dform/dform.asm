@@ -301,9 +301,15 @@ maint:  mov     d,a
         ora     a
         ret
 
-help:   db      'DFORM drive: [320|720|1440] [V|Q]',cr,lf
-        db      'A: or B: required. Default 320K with verification.',cr,lf
-        db      'Q skips verification. Example: DFORM B: [720]',cr,lf,'$'
+help:   db      cr,lf,'MP/M-80 FLOPPY FORMATTER VER 1.0N',cr,lf
+        db      'USAGE: DFORM drive: { [options] ... }',cr,lf,cr,lf
+        db      '  A: or B:  Target floppy drive (required)',cr,lf
+        db      '  320       Double-sided, 320K (default)',cr,lf
+        db      '  720/1440  Double-sided, 720K or 1440K',cr,lf
+        db      '  V         Verify after formatting (default)',cr,lf
+        db      '  Q         Quick format: skip verification',cr,lf
+        db      '  Combine options: [720V] or [720] [V; closing ] is optional.',cr,lf
+        db      '  Examples: DFORM A:[720V]   DFORM B: [V',cr,lf,'$'
 erase:  db      'Erase $'
 prompt: db      'K floppy '
 letter: db      'A: (Y/N)? $'

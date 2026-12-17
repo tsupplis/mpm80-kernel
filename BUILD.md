@@ -7,13 +7,13 @@ PL/M-80 on F1 (or PLM80DIR), ASM80 on F2 and LINK, LOCATE, OBJHEX and
 PLM80.LIB on F3. The local MAC, RMAC and LINK executables in dev/ run
 under tnylpo during the build. The development disk includes the local
 `.com` tools, `.rel` libraries and `bcload` header in `dev/`, plus the
-ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 33 PRLs.
+ASM80, ED, HEXCOM, PIP and SUBMIT PRLs. The OS disk contains the kernel and all 34 PRLs.
 
 | Target | Result |
 | --- | --- |
 | `make` | Build the kernel, commands and three pairs of images in media/ |
 | `make images` | Copy the images to the project root |
-| `make check` | Check boot stages, PRLs, RSP/BRS modules, both consoles, disk writes, preemption and scheduling |
+| `make check` | Check boot stages, PRLs, RSP/BRS modules, both consoles, disk writes, printing, serial transfers, preemption and scheduling |
 | `make test` | Launch PCE with the 320K disks |
 | `make test-720` or `make test-1440` | Launch the corresponding disk pair |
 | `make dist` | Package the disk pairs, launcher and kernel in disks.zip |
@@ -42,7 +42,7 @@ GENMOD compares two builds one page apart to produce the map.
 | --- | --- |
 | EDIX, MORE | Keep PL/M sources identical. Use local entry points and linker settings for each format. |
 | CLS, HEXCOM | Keep console and conversion logic aligned. Relocate BDOS, FCB and DMA references in PRLs. |
-| ASM80 | Keep the SET type check (DRI 02), filename checks and deferred HEX replacement aligned. Preserve MP/M module addresses, buffer sizes and relocation. |
+| ASM80 | Keep the SET type check (DRI 02), filename checks and stale HEX removal aligned. Preserve MP/M module addresses, buffer sizes and relocation. |
 | ED, PIP | Keep MP/M file and printer handling. The CP/M binary patches depend on fixed COM addresses. |
 | STAT, SUBMIT | Keep MP/M disk reporting and command queue handling separate. |
 | DUMP, VER80 | Compare output and fixes individually. The entry points and system information differ. |
@@ -56,7 +56,16 @@ by target format. If the boot stages change, refresh this snapshot.
 built from the current kernel sources. The command build needs no kernel
 outputs or mounted source disk.
 
-HDMAINT still needs an MP/M port. HEXCOM covers LOAD's
+HDMAINT builds its MBR, partition boot sector and loader from the three
+local A86 sources in `commands/hdmaint/`. The build verifies their sizes,
+boot signatures and inclusion in the PRL. The floppy boot stages are
+independent. The menu in `hdmain.plm` owns the drive selection. `part.plm`
+checks partition ranges and `volume.plm` verifies sector writes before
+publishing changes. `hdio.plm` handles the reservation, DMA packet and
+BDOS 51 calls. `hdcon.plm` provides console output for the menu and progress
+reports.
+
+HEXCOM covers LOAD's
 HEX conversion and RDT provides debugging. CP/M boot, system generation
 and batch extensions are outside the MP/M distribution.
 
@@ -95,6 +104,7 @@ usual DMA address before returning to file I/O.
 | 42, 52, 62 | Read one sector on 320, 720 or 1440 KiB media respectively |
 | 43, 53, 63 | Write one system sector, cylinder 0, head 0, sector 1–8 |
 | 45, 55, 65 | Format one head with E5h fill, passing sector 1 |
+| 70 | Query boot class on a reserved fixed disk. A returns D1h for floppy boot or D2h for fixed boot. |
 | 71 | Get fixed-disk maximum CL, CH, DH in bytes 4–6 |
 | 72, 73 | Read or write one fixed-disk sector by ROM CHS |
 | 74 | Validate the fixed-disk partition and label without mounting |
@@ -129,6 +139,37 @@ The visible console uses BIOS page zero. The other console writes to an
 The buffer reuses boot memory above the floppy track buffer. Ctrl+Alt+1
 and Ctrl+Alt+2 exchange the pages and restore the selected cursor.
 
+### Printer and serial interfaces
+
+GENSYS configures one list device. PRINTER validates the selection
+against the count at SYSDAT+197. BDOS 5 retains MP/M list ownership and
+returns 00h on success or FFh on failure in A and L. A busy device gets
+up to 18 attempts with a one-tick XDOS delay on busy. SPOOL.PRL detaches
+and holds an application bank during the job. STOPSPLR requests a single
+XDOS abort. Repeating the request before dispatch can stack multiple
+termination addresses on the same process.
+
+BDOS 3 and 4 retain MP/M raw console semantics. Private BDOS 52 routes
+through the XIOS and CBIOS vectors without taking the disk mutex.
+
+| D | E | Result |
+| --- | --- | --- |
+| 0 | Ignored | READER returns HL = 00xxh for a byte, 0100h for empty or FFFFh on error |
+| 1 | Byte to send | PUNCH returns A = L = 0 for sent, 1 for busy or FFh on error |
+| 2 | List number | LISTST returns A = L = FFh for ready or 0 otherwise |
+
+The entry and retry code use the existing RESBDOS patch area. The PC
+driver looks up LPT1 and COM1 in the BIOS data area and sets COM1 to
+9600 8N1 once at boot. Serial calls are nonblocking. PIP yields through
+XDOS between polls. During RDR transfers, the standard console status
+call (BDOS 11) lets MP/M handle Ctrl-C and confirm an abort. Applications
+coordinate access to the shared port.
+
+`python3 tests/ports.py` runs the configured PCE parallel file and serial
+pseudo-terminal in a disposable directory. It checks print ownership,
+cancellation, byte streams and the saved input file, then reboots without
+ports and checks that a failed receive preserves the file.
+
 ### Native modules
 
 The shared floppy loader enters at 0051:2500h with DL=0 (A:). After
@@ -142,6 +183,10 @@ start there in user 0. SYSDAT+196 retains the GENSYS temporary-file drive.
 `tests/mpm.py` supplies alternate DL values at kernel entry in PCE. It
 checks both prompts and reads distinct files from the selected hard disks.
 This tests the kernel handoff independently of any hard disk bootstrap.
+`tests/hdmaint.py` creates a partition on a disposable disk, copies
+`CPM.SYS` and commands with PIP, then boots through the installed MBR
+without a floppy or register overrides. It checks both consoles at
+`0C>`, runs VER80 and verifies that HDMAINT cannot modify the disk.
 
 Each module is assembled separately.
 `kernel/pcio.lib` declares their origins and three-byte jump slots in
@@ -154,7 +199,8 @@ the same native code segment. The build rejects overlapping H86 ranges.
 | 1000h | pcclock.a86 | RTC, IRQ0 frame and tick accounting | pcbank |
 | 1400h | pcdisk.a86 | Boot unit mapping, selection, record I/O, maintenance dispatch and floppy formatting | pcbank, pchdisk |
 | 1C00h | pchdisk.a86 | Fixed disk labels, geometry and sector I/O | — |
-| 2500h | mpm80.a86 | Startup, service dispatch and saved CALLN frame | pcbank, pcclock, pcdisk, lineedit, pcvideo |
+| 2500h | mpm80.a86 | Startup, service dispatch and saved CALLN frame | pcbank, pcclock, pcdisk, lineedit, pcports, pcvideo |
+| 2800h | pcports.a86 | LPT1 status and output, COM1 setup and byte I/O | — |
 | 3000h | pcvideo.a86 | Display and keyboard | — |
 
 Leave space below 2500h for the native stack. The GENSYS payload starts
@@ -247,10 +293,10 @@ PCDISK calls BKFIXED. PCBANK then copies 5,114 bytes
 per change through the next reboot so both hard-disk allocation vectors
 remain visible. Selecting the current bank copies nothing.
 
-The layout check covers the installed C400h–F7FFh image and `v20bios.com`.
-A checksum mismatch selects full 7,680-byte copies automatically.
-Review the linked addresses, queue storage and live stacks before updating
-`COMMON_SHA`. See [the copy ranges and measurements](BANKS.md) and run
+The layout check compares the XDOS, RESBDOS and CBIOS symbols used by
+the bank copy ranges. A changed storage location selects full 7,680-byte
+copies. Review new writable data, queue storage and live stacks when
+changing the kernel. See [the copy ranges and measurements](BANKS.md) and run
 `python3 tests/banks.py --trace` to compare both banks at actual transitions.
 Keep writable XIOS state out of the skipped F5 page. The temporary
 flag stack has no live data across a bank switch.

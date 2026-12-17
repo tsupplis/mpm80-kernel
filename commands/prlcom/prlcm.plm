@@ -66,15 +66,15 @@ $include (copyrt.lit)
     end open$file;
 
   close$file:
-    procedure (fcb$address);
+    procedure (fcb$address) byte;
       declare fcb$address address;
-      call mon1 (16,fcb$address);
+      return mon2 (16,fcb$address);
     end close$file;
 
   delete$file:
-    procedure (fcb$address);
+    procedure (fcb$address) byte;
       declare fcb$address address;
-      call mon1 (19,fcb$address);
+      return mon2 (19,fcb$address);
     end delete$file;
 
   read$record:
@@ -90,9 +90,9 @@ $include (copyrt.lit)
     end write$record;
 
   make$file:
-    procedure (fcb$address);
+    procedure (fcb$address) byte;
       declare fcb$address address;
-      call mon1 (22,fcb$address);
+      return mon2 (22,fcb$address);
     end make$file;
 
   set$DMA$address:
@@ -104,13 +104,31 @@ $include (copyrt.lit)
 
   declare nrec address;
   declare errmsg address;
-  declare (i,n,cnt,ret) byte;
+  declare (i,cnt,ret,replace,opened,made) byte;
+  declare (target,backup,fcbout) (36) byte;
 
-  declare fcbout (33) byte initial (
-    1,'        ','   ',0,0,0,0,0,0,0,0,
-    0,0,0,0,0,0,0,0,0,0,0,0,0);
+  exists:
+    procedure (file) byte;
+      declare file address;
+      call set$DMA$address (.tbuff);
+      return mon2 (17,file) <> 0ffh;
+    end exists;
 
+  rename$file:
+    procedure (old,new) byte;
+      declare (old,new) address;
+      declare pair (32) byte;
+      call move (12,old,.pair);
+      call move (12,new,.pair(16));
+      return mon2 (23,.pair);
+    end rename$file;
 
+  drive:
+    procedure (d) byte;
+      declare d byte;
+      if d = 0 then return mon2 (25,0) + 1;
+      return d;
+    end drive;
 
   declare sector$size literally '128';
   declare n$sect literally '8';
@@ -144,12 +162,17 @@ $include (copyrt.lit)
         go to error;
       end;
       call set$DMA$address (.buffer(1));
-      if (ret := read$record (.fcb) <> 0) then
+      if (ret := read$record (.fcb)) <> 0 then
       do;
         errmsg = .('Unable to read header record.','$');
         go to error;
       end;
-      nrec = shr(code$size+7FH,7);
+      if code$size = 0 then
+      do;
+        errmsg = .('Empty PRL program.$');
+        go to error;
+      end;
+      nrec = shr(code$size-1,7) + 1;
 
       /* read PRL file into buffer and write to COM file */
       cnt = 0;
@@ -170,7 +193,12 @@ $include (copyrt.lit)
       if cnt <> 0
         then call write$buffer (cnt);
 
-      call close$file (.fcbout);
+      if close$file (.fcbout) = 0ffh then
+      do;
+        errmsg = .('Unable to close COM output file.$');
+        go to error;
+      end;
+      opened = false;
 
     end copy$PRL$to$COM;
 
@@ -184,37 +212,95 @@ $include (copyrt.lit)
       end;
       if fcb(9) = ' '
         then call move (3,.('PRL'),.fcb(9));
+      /* With no second name, only its first byte is defined by CLI. */
+      do i = 0 to 35;
+        target(i),backup(i),fcbout(i) = 0;
+      end;
       if fcb16(1) = ' ' then
       do;
-        call move (9,.fcb,.fcb16);
+        call move (9,.fcb,.target);
+        call move (3,.('COM'),.target(9));
       end;
-      if fcb16(9) = ' '
-        then call move (3,.('COM'),.fcb16(9));
-      call move (16,.fcb16,.fcbout);
+      else
+      do;
+        call move (12,.fcb16,.target);
+        if target(9) = ' ' then call move (3,.('COM'),.target(9));
+      end;
+      do i = 1 to 11;
+        if (target(i) = '?') or (fcb(i) = '?') then
+        do;
+          errmsg = .('Ambiguous file name.$');
+          go to error;
+        end;
+      end;
+      if drive(fcb(0)) = drive(target(0)) then
+      do;
+        do i = 1 to 11;
+          if (fcb(i) and 7fh) <> (target(i) and 7fh) then go to distinct;
+        end;
+        errmsg = .('Same file.$');
+        go to error;
+      end;
+    distinct:
+      call move (9,.target,.fcbout);
+      call move (3,.('$CM'),.fcbout(9));
+      call move (9,.target,.backup);
+      call move (3,.('$BK'),.backup(9));
       if open$file (.fcb) = 0ffh then
       do;
         errmsg = .('Input file does not exist.','$');
         go to error;
       end;
       fcb(32) = 0;
-      if open$file (.fcbout) <> 0ffh then
+      replace = exists (.target);
+      if exists (.fcbout) or
+         ((target(9) = '$') and (target(10) = 'C') and (target(11) = 'M')) or
+         (replace and exists (.backup)) then
       do;
-        call print$buffer (.(0ah,0dh,
-          'Destination file exists, delete (Y/N)?','$'));
-        ret = read$console;
-        if (ret = 'y') or
-           (ret = 'Y') then
-        do;
-          call delete$file (.fcbout);
-        end;
-        else
-        do;
-          call system$reset;
-        end;
+        errmsg = .('Temporary file name in use.$');
+        go to error;
       end;
-      call make$file (.fcbout);
+      if replace then
+      do;
+        call print$buffer (.(0dh,0ah,'Destination file exists, replace (Y/N)?$'));
+        ret = read$console;
+        if (ret <> 'y') and (ret <> 'Y') then call system$reset;
+      end;
+      if make$file (.fcbout) = 0ffh then
+      do;
+        errmsg = .('Unable to create temporary file.$');
+        go to error;
+      end;
+      made,opened = 1;
       fcbout(32) = 0;
     end setup;
+
+  install:
+    procedure;
+      /* Keep the old file until the closed work file has its final name. */
+      call set$DMA$address (.tbuff);
+      if replace then
+        if rename$file (.target,.backup) = 0ffh then
+        do;
+          errmsg = .('Unable to save previous output.$');
+          go to error;
+        end;
+      if rename$file (.fcbout,.target) = 0ffh then
+      do;
+        errmsg = .('Unable to install output.$');
+        if replace then
+          if rename$file (.backup,.target) = 0ffh then
+            errmsg = .('Restore failed. Previous output kept in backup.$');
+        go to error;
+      end;
+      made = false;
+      if replace then
+        if delete$file (.backup) = 0ffh then
+        do;
+          errmsg = .('Unable to remove backup file.$');
+          go to error;
+        end;
+    end install;
 
   /*
     Main Program
@@ -222,11 +308,18 @@ $include (copyrt.lit)
 
   start:
 
+    made,opened = false;
+    call mon1 (45,0ffh);
     call setup;
     call copy$PRL$to$COM;
+    call install;
     call system$reset;
 
   error:
+    if opened then ret = close$file (.fcbout);
+    if made then
+      if delete$file (.fcbout) = 0ffh then
+        call print$buffer (.(0dh,0ah,'Unable to remove temporary file.$'));
     call print$buffer (.(0dh,0ah,'$'));
     call print$buffer (errmsg);
     call system$reset;

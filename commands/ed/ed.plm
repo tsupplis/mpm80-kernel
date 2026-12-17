@@ -1355,11 +1355,20 @@ EDCOMMAND: /* PAST LXI SP,STACK */
        second argument may select a drive only. */
     DO;
         DECLARE (I, WILD) BYTE;
+        DECLARE (WORDS, INWORD) BYTE;
+        WORDS, INWORD = 0;
+        DO I = 1 TO BUFF(0);
+            IF BUFF(I) = ' ' OR BUFF(I) = 9 THEN INWORD = FALSE;
+            ELSE DO;
+                IF NOT INWORD THEN WORDS = WORDS + 1;
+                INWORD = TRUE;
+            END;
+        END;
         WILD = FALSE;
         DO I = 1 TO 11;
             IF FCB(I) = WHAT THEN WILD = TRUE;
         END;
-        IF WILD OR FCB(17) <> ' ' OR
+        IF WORDS > 2 OR WILD OR FCB(17) <> ' ' OR
            (FCB(9) = 'B' AND FCB(10) = 'A' AND FCB(11) = 'K') OR
            (FCB(9) = '$' AND FCB(10) = '$' AND FCB(11) = '$') THEN
             CALL ABORT(.('Invalid File Name$'));
@@ -1529,6 +1538,7 @@ START:
     IF CHAR = 'R' THEN
         DO; DECLARE I BYTE;
         /* READ FROM LIB FILE */
+        RFCB(0) = 0;
         RBP = 1; CALL SETRDMA;
             DO WHILE SCANNING;
             IF RBP > 8 THEN GO TO OVERCOUNT;
@@ -1537,7 +1547,7 @@ START:
         CHAR = ' ';
         IF (FLAG := RBP = 1) THEN /* READ FROM XFER FILE */
             DO;
-            CALL MOVE(8,.XFCB(1),.RFCB(1));
+            CALL MOVE(9,.XFCB,.RFCB);
             if xferon then do;
                 xfcbc = xchksum;	/*  restore checksum */
                 CALL CLOSE(.XFCB);
@@ -1564,7 +1574,10 @@ START:
 
 
     IF SINGLERCOM('Q') THEN
-        DO; CALL DELETE(.DFCB); CALL REBOOT;
+        DO; /* Reading the source may have changed the default drive. */
+        DFCB(0) = DDISK + 1;
+        CALL DELETE(.DFCB);
+        CALL REBOOT;
         END; ELSE
 
 
@@ -1827,6 +1840,8 @@ START:
                 DO; DECLARE I ADDRESS;
                 IF NOT XFERON THEN /* CREATE XFER FILE */
                     DO; CALL XCLEAR;
+                    /* Keep the transfer file on its original drive through H and E. */
+                    XFCB(0) = SDISK + 1;
                     XFERON = TRUE;
                     CALL DELETE(.XFCB); /* OLD VERSION GONE */
                     CALL MAKE(.XFCB);

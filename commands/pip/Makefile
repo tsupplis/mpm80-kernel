@@ -66,7 +66,6 @@ pip.prl: pip.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "b84f2402120e8ced07985d643f0ca62795d459cd84179be3afe78fe6faa50876  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

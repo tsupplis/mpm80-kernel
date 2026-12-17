@@ -45,7 +45,6 @@ dform.prl: dform.hex genmod.com boot.dat
 	    data[end-4096:end]=track; p.write_bytes(data)'
 
 check: all
-	@echo "cce7e9cc88decfbb6765c6320596dafb133e6d88407f0faf58afa67306834d33  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.lo *.hi

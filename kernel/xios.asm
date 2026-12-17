@@ -7,9 +7,9 @@
 	jmp biobase+6
 	jmp getkey
 	jmp biobase+12
-	jmp noop
-	jmp noop
-	jmp getkey
+	jmp biobase+15
+	jmp biobase+18
+	jmp biobase+21
 	jmp biobase+24
 	jmp biobase+27
 	jmp biobase+30
@@ -44,7 +44,7 @@ warm:	mvi c,0
 maxcon:	mvi a,2
 	ret
 exitreg:	ei
-noop:	ret
+	ret
 
 ; D holds the caller's console. Yield through XDOS poll device while
 ; waiting so the other TMP or its application can run.

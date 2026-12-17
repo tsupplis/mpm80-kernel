@@ -16,7 +16,7 @@ import time
 import banks
 
 
-SOURCE_SHA = '703473ef2f067f9de121697bf3c58024c634448f04d065bf11159f4cee218d93'
+SOURCE_SHA = 'cfb70ba523ecdc291808fa0162f358f8419a3ff5d5c14c1246039b58ba8f351e'
 
 # Half-open ranges covering the words observed on console 0. Keep 20 table
 # entries so the timed guest pays the same loop overhead. This excludes live

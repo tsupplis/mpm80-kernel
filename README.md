@@ -1,15 +1,15 @@
 # MP/M-80 II V2.0 for IBM PCs and compatibles with a NEC V20/V30 (Experimental)
 
 This port boots Digital Research MP/M II directly on an IBM PC or XT.
-The kernel and all 33 MP/M commands build from source. The distribution includes three pairs of disk images.
+The kernel and all 34 MP/M commands build from source. The distribution includes three pairs of disk images.
 
 ## Synopsis
 
 - MP/M-80 runs in the V20/V30's 8080 mode and requires at least 256 KiB of RAM.
-- Each of the two application banks has a 56.2K transient program area (TPA). Both consoles start in user 0 at `0A>`.
+- Each of the two application banks has a 56.2K transient program area (TPA). Both consoles start in user 0 on the boot drive.
 - Ctrl+Alt+1 and Ctrl+Alt+2 switch consoles. You can leave EDIX open on one console and run another program on the other.
 - `USER` selects a file area. `CONSOLE` identifies the current session.
-- Disk A contains all 33 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
+- Disk A contains all 34 MP/M commands as page-relocatable `.PRL` files. Disk B carries the development tools and libraries. MP/M also loads resident processes for `MPMSTAT`, `ABORT` and `SCHED`.
 
 [Build from source and run regression tests](BUILD.md) · [MP/M II patch notes](patch.md)
 
@@ -121,6 +121,9 @@ TOD 12/31/81 23:59:30
 SCHED 01/01/82 00:00 VER80
 ```
 
+Use a space after the time. SCHED accepts up to 62 characters for the
+command and its arguments. It rejects longer commands before queueing.
+
 TOD and SCHED use `MM/DD/YY`. Years `80`–`99` mean 1980–1999 and
 `00`–`79` mean 2000–2079. `SHOW LABEL:` and `SDIR` display the last
 two digits of the year for disk labels and file timestamps. `DIR` lists
@@ -184,6 +187,7 @@ returns to `3B>`, while `B:VER80` searches only B:.
 | [`EDIX filename`](commands/edix/edix.plm) | Full-screen editor. Ctrl-S saves, Ctrl-Q quits. |
 | `ERA filespec` | Erase matching files |
 | `ERAQ filespec` | Ask for confirmation before erasing each matching file |
+| [`HDMAINT`](commands/hdmaint/README.md) | Create, verify or maintain a hard disk partition |
 | [`HELP80 [command]`](commands/help80/help80.asm) | List commands by task or look up one command |
 | `HEXCOM NAME` | Convert `NAME.HEX` to `NAME.COM` |
 | [`MORE filename`](commands/more/more.plm) | Page through text. Q or Ctrl-C quits. |
@@ -206,10 +210,14 @@ returns to `3B>`, while `B:VER80` searches only B:.
 | `USER [n]` | Display or select a user area from 0 to 15 |
 | `VER80` | MP/M and BDOS versions, CPU mode, XBDOS address and TPA size |
 
+- PIP reuses `NAME.$$$` for each copy to `NAME.EXT`, or `NAME.$P$` for a
+  literal `NAME.$$$` destination. An interrupted copy can leave this work file
+  behind. Retrying replaces it automatically. Keep other files under different
+  names. PIP refuses a copy if the work file is itself an input.
+- `PRLCOM DEMO` converts `DEMO.PRL` to `DEMO.COM`. Supply a second name to choose the output. PRLCOM writes `.$CM` on the destination drive and keeps the previous output as `.$BK` during replacement. It refuses to overwrite an existing work or backup file.
 - ED accepts one filename and an optional destination drive. ED reserves `.BAK` and `.$$$` and deletes matching backup and work files during setup. Keep any files you need under other names.
 - EDIX wraps at column 80. Up/Down move by screen row, Home/End by file line. Ctrl-B marks text for Ctrl-C (copy), Ctrl-X (cut) or Ctrl-V (paste).
 - Ctrl-F opens the EDIX search prompt. Ctrl-S toggles case matching there.
-- The printer commands are available for evaluation. The PC driver does not provide physical printer output.
 - The MP/M commands build from `commands/`. Resident process sources are in `kernel/rsp/`.
 
 Disk B includes copies of `ASM80`, `ED`, `HEXCOM`, `PIP` and `SUBMIT` from disk A,
@@ -240,10 +248,46 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | `SID80` | Digital Research SID 1.4 debugger |
 | `SUBMIT BATCH` | Run the batch commands in `BATCH.SUB` |
 
-- On the 320 KiB pair, A has 108 KiB free and B has 14 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
+- On the 320 KiB pair, A has 78 KiB free and B has 14 KiB. Keep larger projects on A or use the 720 or 1440 KiB pair.
+- `ASM80` removes the old `.HEX` and `HEXCOM` removes the old `.COM` once setup succeeds. A failed build leaves no output under that name. Missing input, a read-only target or an occupied work file leaves the previous output intact.
 - `MAC80 PROG` writes `.HEX`, `.PRN` and `.SYM` files. Use `MAC80 PROG $SZ` to suppress the symbol file.
 - To build a standalone `DEMO.BAS` on B, switch to `B:`, run `BASCOM DEMO=DEMO/O`, then `MSL80 DEMO.COM/N,DEMO/E` and `DEMO`. Name the output explicitly because MSL80 defaults to `.CPM`.
 - To use BRUN instead, compile with `BASCOM DEMO=DEMO` and use the same link and run commands. Keep `BCLOAD` on the current disk when linking.
+
+## Printing and serial transfers
+
+Both consoles share printer 0 (LPT1). The supplied PCE configuration
+appends output to `printer.txt` beside the launcher, in `media/` when
+running from the source tree. The file survives a restart.
+
+| Command | Effect |
+| --- | --- |
+| `PRINTER 0` | Select the configured printer for this console |
+| `PIP LST:=NOTES.TXT` | Print in the foreground, preserving tabs |
+| `SPOOL NOTES.TXT` | Return to the prompt and print in the background, expanding tabs |
+| `STOPSPLR 0` | Cancel a job started on console 0 from either console |
+
+`SPOOL` holds one application bank while printing. The printer belongs
+to one job at a time. If PIP reports `PRINTER BUSY`, retry after that
+job finishes. Append `[D]` to a single filename to delete that file after
+printing. In `SPOOL ONE.TXT[D] TWO.TXT`, only ONE.TXT is deleted. A
+cancelled or failed print leaves the unfinished file in place. Wildcards
+are invalid with `[D]`.
+
+`STOPSPLR` without a number targets the current console. Use one digit
+(`0` or `1` on this system). `01` is rejected.
+
+COM1 runs at 9600 baud, 8 data bits, no parity and one stop bit.
+Connect a host program in raw mode to the pseudo-terminal that PCE
+reports as `char-pty` at startup. Use one transfer at a time across
+the two consoles. COM1 is polled and has no flow control.
+
+- `PIP RX.TXT=RDR:` waits for input. Send the text after the
+  `Reading RDR:` message and finish with Ctrl-Z (1Ah).
+  Press Ctrl-C while waiting for input. Answer `Y` at the MP/M prompt to abort
+  and keep the original file, or `N` to continue receiving.
+- `PIP PUN:=NOTES.TXT` uses the CP/M punch format. It sends 40 NUL
+  bytes, the text up to Ctrl-Z, one Ctrl-Z and 40 trailing NUL bytes.
 
 ## Disk support
 
@@ -252,10 +296,10 @@ a `.PRL` first, then a `.COM`. From `0A>`, try `B:MBASIC80` and type
 | 320 KiB floppy | A, B | `cpm86-320` after converting to logical track order |
 | 720 KiB floppy | A, B | `cpm86-720` with LibDsk |
 | 1440 KiB floppy | A, B | `cpm86-1440` with LibDsk |
-| Hard disk | Up to two, following the floppies | Existing Digital Research type DBh partitions. Read tests cover two simulated drives in PCE. |
+| Hard disk | Up to two, following the floppies | One Digital Research type DBh partition per disk. Boot from floppy to make changes with HDMAINT. |
 
 - For host access with cpmtools, use the supplied `diskdefs`. For 320 KiB images, run `tools/pack_floppy_order.py` with `untwist` before editing and `twist` afterwards.
-- All three floppy pairs have booted under PCE and passed `DIR B:`. DFORM has been tested with all three capacities. HDMAINT is pending.
+- All three floppy pairs have booted under PCE and passed `DIR B:`. DFORM has been tested with all three capacities.
 
 ### Format a floppy
 
@@ -287,10 +331,31 @@ format. These commands assume the OS disk is in A:.
 
 Boot the new disk as A:. Copy any commands you need separately.
 
+### Install MP/M on a blank hard disk
+
+**Back up the disk first. Creating a partition destroys data in the selected range.**
+These steps assume two floppy drives and a blank first hard disk, C:.
+
+1. Boot the MP/M floppy in A: and run `HDMAINT` in user 0.
+2. Enter `C:`. Check the drive and geometry, then choose `1` to create the partition.
+3. Press Enter for the maximum size. Check the cylinder range and type `YES`.
+4. After HDMAINT reports successful verification, copy the system and commands.
+   The `[R]` option lets PIP read commands marked SYS.
+
+```text
+0A>PIP C:CPM.SYS=A:CPM.SYS
+0A>PIP C:=A:*.PRL[R]
+```
+
+Boot from the first hard disk. Both consoles start at `0C>`.
+[HDMAINT](commands/hdmaint/README.md) also supports disks with existing
+primary partitions. Booting from a hard disk limits HDMAINT to inspection
+and verification.
+
 ## IBM PC and V20 adaptation
 
 - The PC loader enters the native kernel (`kernel/mpm80.a86`) at `0051:2500h`. The kernel installs MP/M and the resident BIOS in the highest 64 KiB of conventional memory, switches the V20/V30 to 8080 mode and enters XDOS.
-- The 8080 BIOS (`kernel/v20bios.asm`) calls native PC disk and console services. The native routines run outside the 64 KiB 8080 address space.
+- The 8080 BIOS (`kernel/v20bios.asm`) calls native PC disk, console, printer and serial services. The native routines run outside the 64 KiB 8080 address space.
 - The VT52 console reserves 24 lines for applications. Line 25 shows `MP/M-80 II V2.0` and the active console number.
 - The PC timer lets MP/M switch between CPU-bound programs. Native calls and system code run to their usual scheduling points. Applications that disable interrupts can still monopolize the CPU.
 
@@ -325,7 +390,8 @@ The memory map is in `kernel/obj/mpm/gensys.log`.
 
 Run `make check` to verify the boot stages, commands and resident modules.
 The PCE tests use disposable disks to check both consoles, user areas, file
-writes, preemption, process control, the clock and scheduled commands.
+writes, preemption, process control, the clock, scheduled commands, printing
+and serial transfers.
 
 The MP/M II sources come from the Digital Research source kit. The build uses
 local copies of the PC drivers and installed development tools. See

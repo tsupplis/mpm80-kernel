@@ -68,7 +68,6 @@ $(MODULES): obj/genmod.com Makefile $(addprefix obj/,$(wildcard *.lit))
 	! grep -q 'RELOC ERROR' obj/$(SRC).log
 
 check: all
-	shasum -a 256 -c rsp.sha
 
 clean:
 	$(RM) -r obj

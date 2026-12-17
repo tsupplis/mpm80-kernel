@@ -395,6 +395,14 @@ set$new$fcb:   proc(old$fcb$adr);
             new$fcb(i) = old$fcb(i);
         end;
     end set$new$fcb;
+
+same$name: proc(old$adr) byte;
+    dcl old$adr addr, old based old$adr (32) byte, i byte;
+    do i=1 to 11;
+        if ((old(i) xor new$fcb(i)) and 7fh) <> 0 then return false;
+        end;
+    return true;
+    end same$name;
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
@@ -423,6 +431,14 @@ set$new$fcb:   proc(old$fcb$adr);
         savsearcha = pd.searcha;
         savsearchl = pd.searchl;
         call set$new$fcb(old$fcb$adr);
+        /* Same drive by construction. Compare the expanded names before
+           offering to delete a target, ignoring the attribute bits. */
+        if same$name(old$fcb$adr) then do;
+            call print$buf(.failed);
+            call print$file(old$fcb$adr);
+            call print$buf(.(' Same file$'));
+            go to next;
+            end;
         if (code:=rename(old$fcb$adr)) = 8 then do;
             call file$err(new$fcb$adr);
             call print$buf(.(', delete (Y/N)?$'));
@@ -496,7 +512,9 @@ start:
             parse$fn.fcb$adr = parse;                /* old file */
             call move (8,.cur$fcb+16,.passwd);       /* password */
             end;
-        if parse$fn.fcb$adr = 0ffffh then
+        /* An explicit source drive can recover a blank directory name. */
+        if parse$fn.fcb$adr <> 0 or
+           (cur$fcb(0) = 0 and cur$fcb(1) = ' ') then
             call bad$entry;
         if fcb(0) <> 0 then
             if cur$fcb(0) <> 0 then do;

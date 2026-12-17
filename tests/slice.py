@@ -28,6 +28,7 @@ def prepare(folder):
     run(*copy, 'raw.img', '0:CPM.SYS', 'boot.sys')
     assert (folder / 'boot.sys').read_bytes() == (ROOT / 'kernel/mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/spin.prl', '0:SPIN.PRL')
+    run(*copy, 'raw.img', ROOT / 'tests/spin/spin.prl', '0:LONGNAME.PRL')
     # Execute from the last full COM record, then RET through the CLI stack.
     pc = 0xe100
     high = (b'\xc3' + pc.to_bytes(2, 'little')).ljust(pc - 0x100, b'\0')  # JMP pc
@@ -106,8 +107,27 @@ def check(folder):
         select(1)
         con.command('user 0')
         con.wait('User Number = 0', prompt=True)
+        # A full-length process name puts the second digit at the queue boundary.
+        con.command('longname')
+        con.wait('SPIN running', at_cursor=True)
         select(0)
         con.wait('0A>', at_cursor=True)
+        for verb in ('abort', 'a:abort'):
+            line = verb + ' longname 10'
+            con.command(line, clocks=160000)
+            screen = con.wait('0A>' + line, prompt=True)
+            assert 'Abort failed.' in screen.rsplit('0A>' + line, 1)[1], screen
+        con.command('mpmstat')
+        screen = con.wait('Allocated to LONGNAME', prompt=True)
+        assert '[1] - LONGNAME' in screen and screen.count('* Free *') == 1, screen
+        con.command('abort longname 1', clocks=160000)
+        screen = con.wait('0A>abort longname 1', prompt=True)
+        assert 'Abort failed.' not in screen.rsplit('0A>abort longname 1', 1)[1], screen
+        select(1)
+        screen = con.wait('0A>', at_cursor=True)
+        assert 'SPIN complete' not in screen, screen
+        print('PASS resident and transient ABORT rejected 10 and preserved console 1', flush=True)
+        select(0)
         con.command('spin')
         con.wait('SPIN running', at_cursor=True)
         a = counters()

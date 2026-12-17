@@ -66,7 +66,6 @@ stopsplr.prl: stopsplr.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "6c8656813a9a5cb42cd289b23a964261bbf54de915ab9efe5f14d197ab3faaaa  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

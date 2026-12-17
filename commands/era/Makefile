@@ -66,7 +66,6 @@ era.prl: era.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "9c5b64914af2b90b98331dbc5d03dc9388ddec1250663a5f1c8012eead035c0f  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

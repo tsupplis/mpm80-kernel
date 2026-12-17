@@ -67,28 +67,26 @@ dskslct: ds	1
 console: ds	1
 pname:	ds	8
 abtcns:	ds	1
-	ds	1	;filler for 12 byte message
+	ds	2	;digit and terminator after an eight-character name
+msglen	equ	$-abortmsg
 
 
-;  declare abort$stk (15) address
-;    initial (restarts,.abort);
+; The stack includes the initial PC. No parser pushes or subroutine calls.
 abortstk:
-	dw	0c7c7h,0c7c7h,0c7c7h
-	dw	0c7c7h,0c7c7h,0c7c7h
-	dw	0c7c7h,0c7c7h,0c7c7h
-	dw	0c7c7h,0c7c7h,0c7c7h
+	dw	0c7c7h,0c7c7h,0c7c7h,0c7c7h
+	dw	0c7c7h,0c7c7h,0c7c7h,0c7c7h
 	dw	0c7c7h,0c7c7h
 abortentrypt:
 	dw	abort
 
-;  declare abort$lqcb structure (
-;    lqueue,
-;    buf (14) byte )
-;    initial (0,'ABORT   ',12,1);
+abortuqcb:
+	dw	abortlqcb
+	dw	abortmsg
+
 abortlqcb:
 	dw	$-$	; ql
 	db	'ABORT   '	; name
-	dw	12	; msglen
+	dw	msglen
 	dw	1	; nmbmsgs
 	dw	$-$	; dqph
 	dw	$-$	; nqph
@@ -96,39 +94,12 @@ abortlqcb:
 	dw	$-$	; mt
 	dw	$-$	; bh
 	ds	2	; link
-	ds	12	; buf (12) byte
-;  declare abort$uqcb userqcbhead
-;    initial (.abort$lqcb,.dskslct);
-abortuqcb:
-	dw	abortlqcb	; pointer
-	dw	abortmsg	; msgadr
-
-abortfail:
-	db	'Abort failed.'
-	db	'$'
-
-
-;/*
-;  abort:
-;          The purpose of the abort process is to abort
-;        the specified process.
-
-;  Entry Conditions:
-;        None
-
-;  Exit Conditions:
-;        None
-
-;*/
-
-;  abort:
+; The last five queue bytes hold the one-time MAKEQ setup until the
+; first message arrives. Keep the resident process within one page.
+	ds	msglen-5
 abort:
-;    procedure;
-;      declare i byte;
-
-;      call mon1 (make$queue,.abort$lqcb);
-	LXI	D,ABORTLQCB
-	MVI	C,86H
+	lxi	d,abortlqcb
+	mvi	c,86h
 ;      do forever;
 @4:
 	CALL	MON1
@@ -136,39 +107,42 @@ abort:
 	LXI	D,ABORTUQCB
 	MVI	C,89H
 	CALL	MON1
-;        abortpd.console = console;
-	LDA	CONSOLE
+; The high nibble selects the printer. Default to the caller's console.
+	lxi	h,console
+	mov	a,m
 	sta	abortpd+0eh
-	push	psw		;save abtcns
-
-	lxi	h,pname
-	mvi	c,10
-namefill:
+	ani	0fh
+	mov	b,a
+	mvi	c,9		; eight name bytes plus delimiter
+nextch:
+	inx	h
 	mov	a,m
-	ora	a
-	jz	spacefill
 	cpi	' '
-	jz	cnspcfd
-	inx	h
+	jc	padname
+	jz	number
 	dcr	c
-	jnz	namefill
-	jmp	@7
-cnspcfd:
+	jnz	nextch
+	jmp	failed		; overlong name
+number:
 	inx	h
 	mov	a,m
-	pop	d
-	push	psw
+	sui	'0'
+	cpi	10
+	jnc	failed
+	mov	b,a
+	inx	h
+	mov	a,m
 	dcx	h
-spacefill:
+	dcx	h
+	cpi	' '+1		; never treat 10 as console 1
+	jnc	failed
+padname:
 	mvi	m,' '
 	inx	h
 	dcr	c
-	jnz	spacefill
-
-@7:
-	pop	psw
-	ani	0fh
-	sta	abtcns
+	jnz	padname
+	dcx	h
+	mov	m,b		; abtcns
 ;        /* parameters to MON2 abort process are terminate
 ;           system or non-sytem process & release memory segment */
 ;	apcb.param = 00ffh;
@@ -178,14 +152,12 @@ spacefill:
 	LXI	D,apcb
 	MVI	C,9dH
 	CALL	MON2
-	INR	L
-
-;        do;
-;          call mon1 (9,.('Abort failed.','$'));
+	mov	a,l
+	cpi	0ffh
+failed:			; carry clear on parse failure or XDOS error
 	mvi	c,9
-	LXI	d,abortfail
-	cz	mon1
-;        end;
+	lxi	d,abortfail
+	cnc	mon1
 @9:
 ;        call mon1 (detlst,0);
 	mvi	c,9fh
@@ -212,6 +184,9 @@ mon2:
 
 	lhld	os
 	pchl
+
+abortfail:
+	db	'Abort failed.$'
 
 ;end abort;
 	END

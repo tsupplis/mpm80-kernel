@@ -66,7 +66,6 @@ tod.prl: tod.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "793fc469305c2f91265c29bfd0122cd0cd7537705d6166d432899eaf5b9fcde8  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

@@ -156,11 +156,13 @@ pktok:	mov	es,ax
 	clc
 	ret
 
-; XIOS SYSTEMINIT has installed the direct BIOS warm-boot jump in
-; bank zero. The CLI leaves 0000h untouched in zero-based segments.
-; Give each user bank its own three bytes without copying the DMA or
-; overwriting any private vectors on subsequent switches.
+; SYSTEMINIT supplies the breakpoint RST number in CL. Seed just the
+; two JMPs from bank zero once, leaving private page zero alone on switches.
 warmvec:
+	mov	dl,cl
+	xor	dh,dh
+	mov	cl,3
+	shl	dx,cl
 	mov	ax,rootseg
 	mov	ds,ax
 	mov	bx,2
@@ -169,8 +171,12 @@ nextvec:
 	mov	es,ax
 	xor	si,si
 	xor	di,di
-	mov	cx,3
-	rep	movsb
+	movsw
+	movsb
+	mov	si,dx
+	mov	di,si
+	movsw
+	movsb
 	dec	bx
 	jnz	nextvec
 	ret

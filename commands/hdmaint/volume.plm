@@ -1,0 +1,398 @@
+volume: do;
+/* Synchronous physical I/O. Cylinder offsets below are zero based in
+   sectors. Only the BIOS adapter sees ROM register packing. */
+hdpos: procedure(c,s,track) external;
+    declare (c,s) address, track byte;
+end hdpos;
+declare (heads, spt) byte external, (gap, spc) address external;
+declare mbr(512) byte external, stages(7168) byte external;
+declare (faultc, faults) address public;
+declare checkbuf(512) byte, work(512) byte;
+declare words(256) address at(.work);
+declare disk structure(checksum address, identity(31) byte,
+    startc address, count address, nh byte, ns byte, flags byte, records byte,
+    track address, bsh byte, blm byte, exm byte, dsm address, drm address,
+    al0 byte, al1 byte, cks address, off address, pad(8) byte,
+    zone address, spares address, bad address, last address,
+    badmap(220) address) at(.work);
+declare original(512) byte;
+/* Snapshot the partition's sixteen system sectors before an update.
+   The setup and label sectors are never part of a boot code refresh. */
+declare saved(8192) byte, pattern(512) byte;
+declare (zones, mapped, defects, firstbad) address public;
+declare (origin, slotno) address;
+progress: procedure(n) external;
+    declare n address;
+end progress;
+hdcall: procedure(op,p) byte external;
+    declare op byte, p address;
+end hdcall;
+mon2: procedure(f,a) byte external;
+    declare f byte, a address;
+end mon2;
+
+position: procedure(c,s);
+    declare (c,s) address;
+    faultc = c;
+    faults = s;
+    call hdpos(c,s,spt);
+end position;
+
+equal: procedure(p) byte;
+    declare p address, b based p (512) byte, i address;
+    do i = 0 to 511;
+        if b(i) <> checkbuf(i) then return 0;
+    end;
+    return 1;
+end equal;
+
+store: procedure(c,s,p) byte;
+    declare (c,s,p) address;
+    call position(c,s);
+    if hdcall(73h,p) <> 0 then return 0;
+    if hdcall(72h,.checkbuf) <> 0 then return 0;
+    return equal(p);
+end store;
+
+readmbr: procedure byte public;
+    call position(0,0);
+    if hdcall(72h,.mbr) <> 0 then return 0;
+    call move(512,.mbr,.original);
+    return 1;
+end readmbr;
+
+/* Refuse a changed MBR both before initialization and at commit. */
+unchanged: procedure byte public;
+    call position(0,0);
+    if hdcall(72h,.checkbuf) <> 0 then return 0;
+    return equal(.original);
+end unchanged;
+
+/* A failed write or verify may already have changed sector zero.
+   Return 2 if the original MBR cannot be restored and verified. */
+commit: procedure byte public;
+    if not unchanged then return 0;
+    if store(0,0,.mbr) then return 1;
+    if store(0,0,.original) then return 0;
+    return 2;
+end commit;
+
+sum: procedure address;
+    declare (i,t) address;
+    t = 0;
+    do i = 0 to 255;
+        t = t + words(i);
+    end;
+    return t;
+end sum;
+
+/* Keep the selected partition tied to the displayed table. BDOS 51/74h
+   checks the physical volume without selecting it or publishing a DPB. */
+valid: procedure byte public;
+    if not unchanged then return 0;
+    return hdcall(74h,0) = 0;
+end valid;
+
+/* Reserve the first cylinder for boot and the last for replacement
+   zones. 2/4/8 KiB allocation, with 32 KiB extent groups on large disks.
+   The directory takes whole blocks, at most 1024 entries. */
+makelabel: procedure(n) address;
+    declare (n,i,kb,blocks,per,dirs,mask) address;
+    declare shift byte;
+    do i = 0 to 511;
+        work(i) = 0;
+    end;
+    call move(31,.('(C) 1983 DIGITAL RESEARCH, INC.'),.disk.identity);
+    disk.startc = gap;
+    disk.count = n;
+    disk.nh = heads;
+    disk.ns = spt;
+    disk.records = 4;
+    disk.track = double(spt)*4;
+    kb = shr((n-2)*spc,1);
+    shift = 4;
+    if kb > 1024 then shift = 5;
+    if kb > 16384 then shift = 6;
+    blocks = shr(kb,shift-3);
+    disk.bsh = shift;
+    disk.blm = shl(1,shift)-1;
+    disk.exm = 1;
+    if shift = 4 and blocks > 256 then disk.exm = 0;
+    if shift = 5 and blocks <= 256 then disk.exm = 3;
+    disk.dsm = blocks-1;
+    per = shl(double(4),shift);
+    kb = shl(blocks,shift-3);
+    dirs = (shr(kb,3) + per - 1) / per;
+    if dirs * per > 1024 then dirs = 1024 / per;
+    disk.drm = dirs * per - 1;
+    mask = 0;
+    do i = 1 to dirs;
+        mask = shr(mask,1) or 8000h;
+    end;
+    disk.al0 = high(mask);
+    disk.al1 = low(mask);
+    disk.cks = 8000h;
+    disk.off = (gap+1)*heads;
+    disk.zone = 16;
+    disk.spares = spc / 4;
+    disk.last = ((n-1)*spc / 4) - 1;
+    disk.checksum = 0 - sum;
+    return dirs * (per / 16);
+end makelabel;
+
+/* Each entry substitutes the next descending spare for a four-sector
+   zone. Spare space must be wholly outside the DPB and inside the
+   selected partition. These are write constraints beyond BIOS mount. */
+geometry: procedure;
+    /* PL/M-80's variable SHL helper executes at least one shift.
+       A 2 KiB allocation block already is one zone. */
+    zones = disk.dsm+1;
+    if disk.bsh > 4 then zones = shl(zones,disk.bsh-4);
+    mapped = disk.bad;
+end geometry;
+
+/* View the validated map without exporting the label storage. */
+mappedzone: procedure(i) address public;
+    declare i address;
+    if i >= mapped then return 0ffffh;
+    return disk.badmap(i);
+end mappedzone;
+
+lastzone: procedure address public;
+    return disk.last;
+end lastzone;
+
+fetch: procedure(c,s,p) byte;
+    declare (c,s,p) address;
+    call position(c,s);
+    return hdcall(72h,p) = 0;
+end fetch;
+
+loadinfo: procedure(c) byte public;
+    declare c address;
+    if not fetch(c,3,.work) then return 0;
+    if not valid then return 0;
+    if not fetch(c,3,.checkbuf) then return 0;
+    if not equal(.work) then return 0;
+    call geometry;
+    origin = c;
+    call move(512,.work,.saved(1536));
+    return 1;
+end loadinfo;
+
+samevol: procedure byte;
+    if not valid then return 0;
+    if not fetch(origin,3,.checkbuf) then return 0;
+    return equal(.saved(1536));
+end samevol;
+
+/* Result 0 means no write or successful recovery, 2 means recovery
+   failed. Keep the failed write location for diagnosis. */
+restore: procedure(c,firstsec,lastsec) byte;
+    declare (c,firstsec,lastsec,i,fc,fs) address, ok byte;
+    fc = faultc;
+    fs = faults;
+    ok = 0;
+    do i = firstsec to lastsec;
+        if not store(c,i,.saved(i*512)) then ok = 2;
+    end;
+    faultc = fc;
+    faults = fs;
+    return ok;
+end restore;
+
+renew: procedure byte public;
+    declare (i,firstboot) address, status byte;
+    /* CP/M-86 starts cylinder-zero partitions at LBA 1. Only the
+       second boot copy exists there. Never include the MBR in a boot refresh. */
+    firstboot = 0;
+    if origin = 0 then firstboot = 1;
+    do i = firstboot to 15;
+        if i <> 2 and i <> 3 then
+            if not fetch(origin,i,.saved(i*512)) then return 0;
+    end;
+    if not samevol then return 0;
+    /* Publish the primary sector last. The label and setup stay put. */
+    do i = 4 to 15;
+        if not store(origin,i,.stages(1024+(i-4)*512)) then
+            return restore(origin,4,i);
+    end;
+    do i = 0 to 1-firstboot;
+        if not store(origin,1-i,.stages(512)) then do;
+            status = restore(origin,4,15);
+            return status or restore(origin,1-i,1);
+        end;
+    end;
+    return 1;
+end renew;
+
+bootstrap: procedure byte public;
+    /* Keep bytes 440..511 including the host signature and all slots. */
+    if not valid then return 0;
+    call move(440,.stages,.mbr);
+    return commit;
+end bootstrap;
+
+spare: procedure byte;
+    if disk.bad >= 220 or disk.bad >= disk.spares then return 0;
+    if disk.last < disk.bad then return 0;
+    slotno = disk.last - disk.bad;
+    if disk.count-1 > 65535 / spc then return 0;
+    return slotno >= zones and slotno < ((disk.count-1)*spc)/4;
+end spare;
+
+recordbad: procedure(z);
+    declare z address;
+    disk.badmap(disk.bad) = z;
+    disk.bad = disk.bad+1;
+    mapped = disk.bad;
+end recordbad;
+
+seal: procedure;
+    disk.checksum = 0;
+    disk.checksum = 0 - sum;
+end seal;
+
+/* Each write is compared immediately. Sectors can cross a head
+   or cylinder boundary, including the final usable spare. */
+zoneio: procedure(z,p,writing) byte;
+    declare (z,p,i,sec,c,s) address, writing byte;
+    if disk.count-1 > 65535 / spc then return 0;
+    if z >= ((disk.count-1)*spc)/4 then return 0;
+    do i = 0 to 3;
+        sec = z*4+i;
+        c = origin+1+sec/spc;
+        s = sec mod spc;
+        if writing then do;
+            if not store(c,s,p) then return 0;
+        end;
+        else if not fetch(c,s,p) then return 0;
+        p = p+512;
+    end;
+    return 1;
+end zoneio;
+
+/* A live file must never be replaced with fabricated bytes. A failing
+   read leaves the current map intact. Update the label only after
+   checking the copy and rechecking the original label and MBR. */
+relocate: procedure(z) byte public;
+    declare (z,i) address;
+    if z >= zones then return 3;
+    i = 0;
+    do while i < disk.bad;
+        if disk.badmap(i) = z then return 3;
+        i = i+1;
+    end;
+    if not spare then return 4;
+    if not samevol then return 0;
+    if not zoneio(z,.saved(2048),0) then return 0;
+    if not zoneio(slotno,.saved(2048),1) then return 0;
+    if not samevol then return 0;
+    call recordbad(z);
+    call seal;
+    if store(origin,3,.work) then do;
+        if valid then return 1;
+    end;
+    return restore(origin,3,3);
+end relocate;
+
+/* Creation only. A failed spare consumes its table position so that
+   both the loader and BIOS skip it when counting down from LAST. */
+surface: procedure byte;
+    declare (i,z,lastc,c) address;
+    declare pats(256) address at(.pattern);
+    do i = 0 to 255;
+        pats(i) = 0b66dh;
+    end;
+    do i = 0 to 3;
+        call move(512,.pattern,.saved(i*512));
+    end;
+    do i = 2048 to 4095;
+        saved(i) = 0e5h;
+    end;
+    lastc = 0;
+    do z = 0 to zones-1;
+        c = origin+1+(z*4)/spc;
+        if c <> lastc then do;
+            if mon2(6,255) = 3 then return 3;
+            call progress(c);
+            lastc = c;
+        end;
+        if zoneio(z,.saved,1) then
+            if zoneio(z,.saved(2048),1) then go to nextzone;
+        do while spare;
+            if zoneio(slotno,.saved(2048),1) then do;
+                call recordbad(z);
+                go to nextzone;
+            end;
+            call recordbad(0ffffh);
+        end;
+        return 4;
+nextzone:
+    end;
+    return 1;
+end surface;
+
+install: procedure(n,scan) byte public;
+    declare (n,i,sectors) address, (scan,status) byte;
+    if not unchanged then return 0;
+    if n < 10 or n-1 > 65535 / spc then return 0;
+    origin = gap;
+    sectors = makelabel(n);
+    call geometry;
+    if zones = 0 or zones > (n-2)*spc/4 then return 0;
+    do i = 0 to 1;
+        if not store(gap,i,.stages(512)) then return 0;
+    end;
+    do i = 0 to 511;
+        pattern(i) = 0;
+    end;
+    if not store(gap,2,.pattern) then return 0;
+    do i = 0 to 11;
+        if not store(gap,i+4,.stages(1024)+i*512) then return 0;
+    end;
+    if scan then do;
+        status = surface;
+        if status <> 1 then return status;
+        call seal;
+    end;
+    else do;
+        do i = 0 to 511;
+            pattern(i) = 0e5h;
+        end;
+        do i = 0 to sectors-1;
+            if not store(gap+1+i/spc,i mod spc,.pattern) then return 0;
+        end;
+    end;
+    if not store(gap,3,.work) then return 0;
+    return commit;
+end install;
+
+/* Report physical failures even if a zone already has a spare. */
+verify: procedure(startc,stopc) byte public;
+    declare (startc,stopc,c,s,fc,fs,firstsec) address;
+    defects = 0;
+    firstbad = 0ffffh;
+    do c = startc to stopc-1;
+        if mon2(6,255) = 3 then return 2;
+        call progress(c);
+        firstsec = 0;
+        if c = 0 then firstsec = 1;
+        do s = firstsec to spc-1;
+            if not fetch(c,s,.checkbuf) then do;
+                if defects = 0 then do;
+                    fc = c;
+                    fs = s;
+                end;
+                if defects <> 65535 then defects = defects+1;
+                if firstbad = 0ffffh and c > startc then
+                    firstbad = ((c-startc-1)*spc+s)/4;
+            end;
+        end;
+    end;
+    if defects = 0 then return 1;
+    faultc = fc;
+    faults = fs;
+    return 0;
+end verify;
+end volume;

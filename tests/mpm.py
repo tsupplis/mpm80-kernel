@@ -52,11 +52,11 @@ class Console:
                 return screen
         raise AssertionError(f'Waiting for {marker!r}\n{screen}')
 
-    def command(self, line):
+    def command(self, line, clocks=10000):
         for char in line:
-            keyname = {'/': 'Slash', ' ': 'Space', '.': 'Period', ':': '+Shift Semicolon -Shift',
+            keyname = {'/': 'Slash', ' ': 'Space', ',': 'Comma', '.': 'Period', ':': '+Shift Semicolon -Shift',
                        '[': 'LeftBracket', ']': 'RightBracket', '=': 'Equal', '$': '+Shift 4 -Shift', '*': '+Shift 8 -Shift'}.get(char, char)
-            self.send(f'key {keyname}\nc 10000')
+            self.send(f'key {keyname}\nc {clocks}')
         self.send('key Return')
 
 
@@ -165,12 +165,12 @@ def check(folder):
     def commands(names):
         return {n + '.prl': ROOT / 'commands' / n / (n + '.prl') for n in names.split()}
 
-    os_files = commands('abort asm80 cls console dform dir dskreset dump ed edix era eraq help80 hexcom more mpmstat '
+    os_files = commands('abort asm80 cls console dform dir dskreset dump ed edix era eraq hdmaint help80 hexcom more mpmstat '
                         'pip printer prlcom rdt ren sched sdir set show spool stat stopsplr '
                         'submit tod type user ver80')
     os_files['cpm.sys'] = KERNEL / 'mpm.sys'
     verify_disk('logical.img', os_files)
-    print('PASS native MP/M as CPM.SYS and 33 PRL commands', flush=True)
+    print('PASS native MP/M as CPM.SYS and 34 PRL commands', flush=True)
 
     run(sys.executable, twist, 'untwist', ROOT / 'media/mpm80-320-dev.img', 'dev.img')
     dev_files = commands('asm80 ed hexcom pip submit')
@@ -187,7 +187,8 @@ def check(folder):
         print('PASS direct MP/M boot to 0A>', flush=True)
 
     (folder / 'area3.txt').write_bytes(b'User 3\r\n\x1a')
-    run(*copy, 'area3.txt', '3:AREA3.TXT')
+    for area in (3, 10, 15):
+        run(*copy, 'area3.txt', f'{area}:AREA{area}.TXT')
     run(*copy, 'area3.txt', '0:KEEP.BAK')
     run(*copy, 'area3.txt', '0:KEEP.$$$')
     run(sys.executable, twist, 'twist', 'logical.img', 'boot.img')
@@ -221,13 +222,41 @@ def check(folder):
                 assert reply.split()[0] == topic.upper() and '\n' in reply, screen
             else:
                 assert reply.startswith('Unknown topic.'), screen
-        print('PASS HELP80 index, all 33 command topics and invalid requests', flush=True)
+        print('PASS HELP80 index, all 34 command topics and invalid requests', flush=True)
         s = command('dir', 'Directory for User  0:', '0A>')
         listing = s.split('Directory for User  0:')[-1]
         assert 'TYPE     PRL' in listing and 'System Files Exist' in listing, s
         for name in ('VER80    PRL', 'ED       PRL', 'EDIX     PRL', 'AREA3    TXT'):
             assert name not in listing, s
-        command('user 3', 'User Number = 3', '3A>')
+        for area in (10, 15, 20, 100):
+            line = f'dir *.txt [g{area}]'
+            con.command(line)
+            reply = con.wait('0A>' + line, prompt=True).rsplit('0A>' + line, 1)[1]
+            if area <= 15:
+                assert f'AREA{area}   TXT' in reply, reply
+            else:
+                assert 'Invalid user number' in reply and 'Directory for User' not in reply, reply
+        print('PASS DIR accepts 10 and 15 and rejects 20 and 100 without listing files', flush=True)
+        line = 'sdir *.txt [short user=all]'
+        con.command(line)
+        screen = con.wait('AREA15   TXT', prompt=True)
+        listing = ' '.join(screen.rsplit('0A>' + line, 1)[-1].split())
+        for area in (3, 10, 15):
+            assert f'User {area} A: AREA{area} TXT' in listing, listing
+            assert listing.count(f'AREA{area} TXT') == 1, listing
+        print('PASS SDIR SHORT lists each file only under its own user', flush=True)
+        con.command('show a: [users]')
+        screen = con.wait('0A>show a: [users]', prompt=True)
+        reply = screen.rsplit('0A>show a: [users]', 1)[1]
+        assert 'Active Files: 0 3 10 15 0A>' in ' '.join(reply.split()), reply
+        print('PASS SHOW lists all populated user areas including 15', flush=True)
+        command('user 10', 'User Number = 10', '10A>')
+        command('user 15', 'User Number = 15', '15A>')
+        command('user 100', 'Invalid user number, ignored', '15A>')
+        command('user', '15A>user', '15A>')
+        command('user 3 extra', 'User Number = 3', '3A>')
+        command('user 0', 'User Number = 0', '0A>')
+        command('user 3', '0A>user 3', '3A>')
         command('console', 'Console = 0', '3A>')
         s = command('dir', 'Directory for User  3:', '3A>')
         listing = s.split('Directory for User  3:')[-1]

@@ -24,6 +24,9 @@ def prepare(folder, rtc=True):
     assert (folder / 'boot.sys').read_bytes() == (KERNEL / 'mpm.sys').read_bytes()
     run(*copy, 'raw.img', ROOT / 'tests/spin/delay.prl', '0:DELAY.PRL')
     if rtc:
+        for name in ('aaaaaa', 'bbbbbb', 'cccccc', 'dddddd'):
+            (folder / 'part.txt').write_bytes(name.upper().encode() + b'\r\n\x1a')
+            run(*copy, 'raw.img', 'part.txt', '0:' + name + '.txt')
         # MP/M II stores creation and update timestamps in a label and
         # per-file XFCBs. Use existing directory space on the test copy.
         def stamp(year, month, day):
@@ -101,6 +104,19 @@ def check(folder, rtc):
         rollover(today, tomorrow)
         if not rtc:
             return
+
+        # The old 45-byte cutoff silently omitted the last source.
+        when = 'sched 02/29/24 00:00'
+        con.command(when + 'xver80')
+        con.wait('Missing command separator', prompt=True)
+        con.command(when + ' ' + 'a' * 63)
+        con.wait('Command exceeds 62 characters', prompt=True)
+        con.command(when + ' pip con:=aaaaaa.txt,bbbbbb.txt,cccccc.txt,dddddd.txt')
+        screen = con.wait('DDDDDD', prompt=True)
+        lines = [row.strip() for row in screen.splitlines()]
+        end = lines.index('DDDDDD') + 1
+        assert lines[end-4:end] == ['AAAAAA', 'BBBBBB', 'CCCCCC', 'DDDDDD'], screen
+        print('PASS SCHED kept all four PIP sources and rejected invalid commands', flush=True)
 
         con.command('show label:')
         screen = con.wait('Y2K     .TST', prompt=True)

@@ -18,6 +18,11 @@ memory configuration moves all three segments up together. The supplied
 | 1 | 2000h | Base page, TPA and XBDOS jump | E200h–FFFFh |
 | 2 | 1000h | Base page, TPA and XBDOS jump | E200h–FFFFh |
 
+At startup, RESBDOS passes the configured breakpoint RST number in C.
+PCBANK copies the three-byte jumps at 0000h and at RST × 8 from bank
+zero to each user bank once. RDT uses the latter jump to reach the
+handler registered for its bank. Switches leave page zero alone.
+
 An application runs with CS and DS set to its bank. The system can
 execute XDOS from bank zero while accessing that same application's
 data and 8080 stack. Only DS changes at SELMEM. Changing the instruction
@@ -118,9 +123,10 @@ returning to the guest. PCBANK extends the last range through FF7F until
 reboot. BDOS function 27 returns a pointer into this storage, so both
 vectors must survive later floppy selections.
 
-The build hashes the installed C400h–F7FFh region and the CBIOS binary.
-A mismatch forces full copies from E200h and disables direct user-bank
-DMA. Check all data references below E200h, the queue buffers beyond
+The build checks selected XDOS, RESBDOS and CBIOS addresses against the
+copy ranges. A mismatch forces full copies from E200h and disables direct
+user-bank DMA. New data can occupy a skipped range without moving those
+symbols. Check all data references below E200h, the queue buffers beyond
 their initialized data and the two startup stacks before accepting a new
 layout. A full copy cannot protect data placed below E200h.
 
@@ -251,3 +257,5 @@ the 180 bytes of floppy vectors yielded about 2% in total. Including
 | E200h drive reservations, 4,090 B | `4f8a2c8f0b407aa795df12c841ccfbe54c5f7f839492d3683740b8571e8538f9` |
 | E200h protected disk maintenance, 4,090 B | `6935dff4843bd139b716ba5c8103e19c7a9b04880fac6bba36596eb2a75e65b0` |
 | E200h PRL exit stack fix, 4,090 B | `703473ef2f067f9de121697bf3c58024c634448f04d065bf11159f4cee218d93` |
+| E200h fixed-disk boot class query, 4,090 B | `3140a10dd7b7bd745976ce309d0203978116e337c4c53010898cfe34ad1bc327` |
+| E200h printer and serial services, 4,090 B | `cfb70ba523ecdc291808fa0162f358f8419a3ff5d5c14c1246039b58ba8f351e` |

@@ -11,6 +11,9 @@ check: all
 	python3 tests/tools.py
 	python3 tests/dual.py
 	python3 tests/dform.py
+	python3 tests/hdmaint.py
+	python3 tests/ports.py
+	python3 tests/files.py
 	$(MAKE) -C tests/spin check
 	python3 tests/slice.py
 	python3 tests/clock.py

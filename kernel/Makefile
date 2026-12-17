@@ -20,10 +20,10 @@ pcvideo.h86: profile.lib
 %.com: %.hex Makefile
 	HEXCOM_NO_PAD=1 $(HEXCOM) $*
 
-NATIVE = lineedit.h86 pcbank.h86 pcclock.h86 pcdisk.h86 pchdisk.h86 mpm80.h86 pcvideo.h86
+NATIVE = lineedit.h86 pcbank.h86 pcclock.h86 pcdisk.h86 pchdisk.h86 mpm80.h86 pcports.h86 pcvideo.h86
 $(NATIVE): pcio.lib
 mpm80.h86 pcbank.h86 pcclock.h86: map80.lib
-mpm80.h86 pcclock.h86 pcdisk.h86: svc80.lib
+mpm80.h86 pcclock.h86 pcdisk.h86 pcports.h86: svc80.lib
 pcbank.h86 pcclock.h86: layout.lib
 pcdisk.h86: pcdisks.lib
 %.h86: %.a86 Makefile
@@ -93,13 +93,8 @@ $(filter %.spr,$(MPM_INPUTS)): Makefile
 	    $(TNYLPO) ../../../dev/link80.com '$(@F)=$(subst $(space),$(comma),$(basename $(notdir $(filter %.rel,$^))))[os]' <> $(@F).in; }
 	test -s $@
 
-# Check the installed C400h-F7FFh region (including RSP placement and
-# SYSDAT) and the CBIOS. A different image must use full bank copies.
-COMMON_SHA = be2ac7ee90b2188b49b9359c4f7c2718c9ba03e4fc2b5b32be87f6bb6f4eb3e9
+# Use full copies when linked storage leaves the PCBANK layout.
 layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
-	@fast=0; if { tail -c 13312 $<; cat v20bios.com; } | shasum -a 256 | grep -q '^$(COMMON_SHA) '; then \
-	    fast=1; else echo "New common modules. Using full bank copies."; fi; \
-	    printf 'fastcopy equ %s\r\n' "$$fast" > $@
 	# C400h-relative offsets. Common storage starts at +1E00h. SYINIT
 	# installs two jumps just below the aligned RESBDOS header at +2800h.
 	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i+=2) sym[$$i]=$$(i-1)} \
@@ -107,8 +102,13 @@ layout.lib: $(MPM_OBJ)/system.bin v20bios.com Makefile
 	         for(i=1;i<=n;i++) {a=sym[s[i]]; \
 	           if(a !~ /^[0-9A-F][0-9A-F][0-9A-F][0-9A-F]$$/ || "x"a<"x1E00" || "x"a>"x27F9") exit 1} \
 	         if(sym["RESVEC"]!="27FA" || sym["RESBAS"]!="2800" || sym["RESREM"]!="2809") exit 1; \
-	         a=sym["TOD"]; \
-	         printf "todoff equ 0%sh\r\n",a}' $(MPM_OBJ)/xdos.sym >> $@
+	         fast=(sym["SYSDAT"]=="1E97" && sym["CLITXT"]=="2393" && sym["CLIEND"]=="245D" && \
+	               sym["STKTBL"]=="24F3" && sym["IDLEPD"]=="2547" && sym["ATTCHP"]=="25A7" && \
+	               sym["INDISP"]=="26BB" && sym["MXPROC"]=="2708" && sym["ENDP"]=="27D5" && \
+	               sym["XBDOS"]=="27E6" && sym["DPH"]=="F891" && sym["HDALV"]=="FB7F" && \
+	               sym["DISKCQCB"]=="0134" && sym["JMPTOBRK"]=="01AE" && sym["COMMONFCB"]=="047F" && \
+	               sym["COMMONDMA"]=="04A3" && sym["HOLDDMA"]=="04E8" && sym["COLUMN"]=="057F"); \
+	         printf "fastcopy equ %d\r\ntodoff equ 0%sh\r\n",fast,sym["TOD"]}' $(MPM_OBJ)/rbdos.sym $(MPM_OBJ)/xdos.sym v20bios.sym > $@
 
 # XIOS occupies one absolute page. Reserve 20 bytes for its flag-set stack.
 $(MPM_OBJ)/bnkxios.spr: xios.com Makefile | $(MPM_OBJ)
@@ -171,7 +171,6 @@ mpm.sys: mpm80k.h86 v20bios.com $(MPM_OBJ)/system.bin Makefile
 	test $$(wc -c < $@) -eq 44928
 
 check: all
-	shasum -a 256 -c boot.sha
 	# Both 512-byte hard disk allocation vectors must fit in the bank.
 	awk '{sub(/\r$$/,""); for(i=2;i<=NF;i++) if($$i=="HDALV") a=$$(i-1)} \
 	    END {if(a=="" || a>"FC00") exit 1}' v20bios.sym

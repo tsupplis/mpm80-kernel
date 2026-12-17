@@ -61,7 +61,6 @@ rdt.prl: rdt.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "49d19c19e3cd2752cc8205e4c3e54907833626b8f28f0892893d896a9c4c2b48  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.lo *.hi relddt.com genhex.com

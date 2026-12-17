@@ -27,11 +27,17 @@ def check(folder):
     run(*copy, 'demo.hex', '0:busy.$hx')
     for name in ('phase', 'absent', 'bad', 'busy', 'locked'):
         run(*copy, 'demo.hex', '0:' + name + '.hex')
+    (folder / 'wrong.hex').write_bytes(b':03010000C3000038\r\n:00000001FF\r\n\x1a')
+    run(*copy, 'wrong.hex', '0:wrong.hex')
+    (folder / 'old.com').write_bytes(bytes(range(210)))
+    for name in ('demo.com', 'wrong.com', 'missing.com', 'busy.com', 'busy.$cm', 'locked.com'):
+        run(*copy, 'old.com', '0:' + name)
     # Set the read-only attribute on the first extension byte.
     raw = folder / 'raw.img'
     image = bytearray(raw.read_bytes())
-    entry = image.index(b'LOCKED  HEX', 4096, 6144)
-    image[entry + 8] |= 0x80
+    for name in (b'LOCKED  HEX', b'LOCKED  COM'):
+        entry = image.index(name, 4096, 6144)
+        image[entry + 8] |= 0x80
     raw.write_bytes(image)
     run(sys.executable, twist, 'twist', 'raw.img', 'boot.img')
     (folder / 'test.cfg').write_text((ROOT / 'media/mpm80.cfg').read_text() +
@@ -54,7 +60,11 @@ def check(folder):
         con.command('hexcom demo')
         screen = con.wait('HEXCOM', prompt=True, timeout=10)
         assert 'RECORDS WRITTEN 01' in screen, screen
-        for line, marker in [('asm80', 'SOURCE FILE NAME ERROR'),
+        for line, marker in [('hexcom wrong', 'CHECKSUM ERROR'),
+                             ('hexcom missing', 'CANNOT OPEN SOURCE FILE'),
+                             ('hexcom locked', 'READ ONLY'),
+                             ('hexcom busy', 'TEMP FILE EXISTS'),
+                             ('asm80', 'SOURCE FILE NAME ERROR'),
                              ('asm80 phase', 'END OF ASSEMBLY'),
                              ('asm80 absent', 'NO SOURCE FILE PRESENT'),
                              ('asm80 bad', 'UNDEF'),
@@ -74,13 +84,18 @@ def check(folder):
     print('PASS HEXCOM produced the expected COM file')
     assert read('phase.hex').split(b'\x1a')[0] == b':0101000001FD\r\n:0000000000\r\n'
     print('PASS ASM80 SET followed by EQU emits 01')
-    for name in ('absent.hex', 'bad.hex', 'locked.hex', 'busy.hex', 'busy.$hx'):
+    assert b'UNDEF' in read('bad.prn')
+    for name in ('missing.com', 'locked.com', 'busy.com', 'busy.$cm'):
+        assert read(name) == (folder / 'old.com').read_bytes(), name
+    for name in ('absent.hex', 'locked.hex', 'busy.hex', 'busy.$hx'):
         assert read(name) == (folder / 'demo.hex').read_bytes(), name
     directory = raw.read_bytes()[4096:6144]
-    scratch = [directory[i+1:i+9] for i in range(0, len(directory), 32)
-               if directory[i] == 0 and directory[i+9:i+12] == b'$HX']
-    assert scratch == [b'BUSY    '], scratch
-    print('PASS ASM80 rejects missing names and preserves HEX and scratch files on errors')
+    names = [bytes(b & 127 for b in directory[i+1:i+12])
+             for i in range(0, len(directory), 32) if directory[i] == 0]
+    assert b'BAD     HEX' not in names and b'WRONG   COM' not in names, names
+    scratch = sorted(n for n in names if n[8:] in (b'$HX', b'$CM'))
+    assert scratch == [b'BUSY    $CM', b'BUSY    $HX'], scratch
+    print('PASS ASM80 and HEXCOM remove stale outputs on failure and preserve files on setup errors')
 
 
 if __name__ == '__main__':

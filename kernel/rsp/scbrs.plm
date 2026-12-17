@@ -75,8 +75,10 @@ $include (xdos.lit)
   declare sched$uqcb userqcbhead
     initial (0,.new$entry);
 
+  /* CliQ copies 129 bytes. Keep the four 65-byte command slots compact. */
+  declare cli$msg (129) byte;
   declare cli$uqcb userqcb
-    initial (0,0,'CliQ    ');
+    initial (0,.cli$msg,'CliQ    ');
 
   declare ret address;
 
@@ -162,7 +164,7 @@ $include (xdos.lit)
                    ((tod.hrs = sched$table(tindx).hrs) and
                      (tod.min >= sched$table(tindx).min)))) then
               do;
-                cli$uqcb.msgadr = .sched$table(tindx).cli$command;
+                call move (65,.sched$table(tindx).cli$command,.cli$msg);
                 assign$cli$pb(0) = (sched$table(tindx).cli$command(1)
                                    and 0fh);
                 ret = xdos (assign$console,.assign$cli$pb);

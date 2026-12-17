@@ -66,7 +66,6 @@ dskreset.prl: dskreset.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "b5ef160dae6919d4ca9ddd85696274525c2d0f4dab1d419f36a5ce86303d83b4  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

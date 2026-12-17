@@ -1018,7 +1018,22 @@ getfile: procedure;
             /* eventually, scase set r/o=0,r/w=1,dat=2,sys=3 */
         declare
             fstat(*) byte data('RO  RW  SYS DIR ');
+        declare (pos, words, inword) byte;
         if doll = ' ' then return false;
+        /* The second FCB omits any text after the attribute. */
+        words, inword = 0;
+        do pos = 1 to buff(0);
+            if buff(pos) = ' ' or buff(pos) = 9 then inword = false;
+            else do;
+                if not inword or buff(pos) = '[' then words = words + 1;
+                inword = true;
+            end;
+        end;
+        if words > 2 then do;
+            scase = 0;
+            call print(.('Invalid File Indicator',0));
+            return true;
+        end;
         if doll = '$' then
             call move(4,.parm+1,.accum); /* $???? */
         else

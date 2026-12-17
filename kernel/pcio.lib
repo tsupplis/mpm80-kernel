@@ -9,6 +9,7 @@ clkorg	equ	1000h
 dskorg	equ	1400h
 hdorg	equ	1c00h
 bootorg equ	2500h
+portorg equ	2800h
 vidorg	equ	3000h
 payload equ	3b00h
 	org	editorg
@@ -20,7 +21,7 @@ bkget:				; ES = active segment, preserves flags
 	org	bnkorg+6
 bkpick:				; CL = bank -> AX = new segment, CF on error
 	org	bnkorg+9
-bkwarm:				; publish warm boot jump (clobbers DS)
+bkwarm:				; CL = breakpoint RST, publish both jumps (clobbers DS)
 	org	bnkorg+12
 bkuser:				; AX = segment -> CF clear for active user only
 	org	bnkorg+15
@@ -57,6 +58,10 @@ hdmount:
 hdchs:
 	org	hdorg+6
 hdraw:				; AL operation, AH boot unit, ES:BX buffer, CX/DX ROM geometry
+	org	portorg
+portio:				; AL service, DH device, CL byte -> AL or AX (reader)
+	org	portorg+3
+portini:			; set up available character ports at cold boot
 	org	vidorg
 vidinit:
 	org	vidorg+3

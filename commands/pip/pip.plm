@@ -163,6 +163,7 @@ declare
     dcnt   byte,        /* error code or directory code */
     exten  byte,        /* extention error code */
     odcnt  byte,        /* saves dcnt for open dest file */
+    made byte,          /* only remove scratch after our MAKE succeeds */
     eretry byte;        /* error return flag */
 
 declare
@@ -475,13 +476,16 @@ ERROR: PROCEDURE(errtype,extention,retflag,fileadr);
     declare er15(*) byte data ('PRINTER BUSY$');
     declare er16(*) byte data ('INVALID SEPARATOR$');
     declare er17(*) byte data ('NO DIRECTORY SPACE$');
-    declare er18(*) byte data ('CAN''T DELETE TEMP FILE$');
+    declare er18(*) byte data ('SOURCE IS WORK FILE$');
 
+    declare er19(*) byte data ('PRINTER NOT READY$');
+    declare er20(*) byte data ('SERIAL I/O$');
+    declare er21(*) byte data ('RENAME FAILED, TEMP FILE RETAINED$');
     declare errmsg(*) address data(
         .er00,.er01,.er02,.er03,.er04,
         .er05,.er06,.er07,.er08,.er09,
         .er10,.er11,.er12,.er13,.er14,
-        .er15,.er16,.er17,.er18);
+        .er15,.er16,.er17,.er18,.er19,.er20,.er21);
 
     /* extended error messages */
     declare ex00(*) byte data ('$');  /* NO MESSAGE */
@@ -506,8 +510,11 @@ ERROR: PROCEDURE(errtype,extention,retflag,fileadr);
     eretry = retflag;   /* error retry = retry flag */
     call multsect(1);
     call setduser;
-    call close(.dest);
-    call delete(.dest);  /* delete destination scratch file */
+    if made then do;
+        call close(.dest);
+        call delete(.dest);
+        made = false;
+        end;
     call close(.odest);  /* try to close original destination */
     CALL SETCUSER;
 
@@ -639,6 +646,36 @@ WRITEDEST: PROCEDURE;
     call setcuser;  /* back to current user */
     END WRITEDEST;
 
+/* Private BDOS 52. Yield between UART polls so the other console runs.
+   Receive distinguishes a literal FFh byte from an unavailable port. */
+serial$in: procedure byte;
+    declare result address;
+    do forever;
+        if conbrk then do;
+            if rdchar = endfile then return endfile;
+            else if block or hext then do;
+                call print(.('READER STOPPING',cr,lf,'$'));
+                return xoff;
+                end;
+            else call error(5,0,0,0);
+            end;
+        result = mon3(52,0);
+        if result < 0100h then return low(result);
+        if result <> 0100h then call error(20,0,0,0);
+        call mon1(142,0);
+        end;
+    end serial$in;
+
+serial$out: procedure(b);
+    declare (b,status,retries) byte;
+    retries = 255;
+    do while (status := mon2(52,0100h+b)) = 1;
+        if (retries := retries-1) = 0 then call error(20,0,0,0);
+        call mon1(142,0);
+        end;
+    if status <> 0 then call error(20,0,0,0);
+    end serial$out;
+
 PUTDCHAR: PROCEDURE(B);
     DECLARE B BYTE;
     /* WRITE BYTE B TO THE DESTINATION DEVICE GIVEN BY PDEST */
@@ -678,7 +715,7 @@ PUTDCHAR: PROCEDURE(B);
             GO TO LSTL;
         /* CASE 11 IS LST */
             LSTL:
-                CALL MON1(5,B);
+                IF MON2(5,B) <> 0 THEN CALL ERROR(19,0,0,0);
         /* CASE 12 IS PTP */
             GO TO NOTDEST;
         /* CASE 13 IS UP1 */
@@ -686,7 +723,7 @@ PUTDCHAR: PROCEDURE(B);
         /* CASE 14 IS UP2 */
             GO TO NOTDEST;
         /* CASE 15 IS PUN */
-            GO TO NOTDEST;
+            CALL SERIAL$OUT(B);
         /* CASE 16 IS TTY */
             go to notdest;
         /* CASE 17 IS CRT */
@@ -811,14 +848,6 @@ GETSOURCEC: PROCEDURE BYTE;
     /* READ NEXT SOURCE CHARACTER */
     DECLARE (TEMP,B,CONCHK) BYTE;
 
-    IF PSOURCE - 1 <= RDR THEN /* 1 ... RDR+1 */
-        DO; IF (BLOCK OR HEXT) AND CONBRK THEN
-            DO;
-            IF RDCHAR = ENDFILE THEN RETURN ENDFILE;
-            CALL PRINT(.('READER STOPPING',CR,LF,'$'));
-            RETURN XOFF;
-            END;
-        END;
     CONCHK = TRUE; /* CONSOLE STATUS CHECK BELOW */
         DO CASE PSOURCE;
         /* CASE 0 IS SOURCE FILE */
@@ -837,7 +866,9 @@ GETSOURCEC: PROCEDURE BYTE;
         /* CASE 5 IS UR2 */
             GO TO NOTSOURCE;
         /* CASE 6 IS RDR */
-            GO TO NOTSOURCE;
+            DO; CONCHK = FALSE; /* SERIAL$IN handles its own keyboard checks */
+            B = SERIAL$IN;
+            END;
         /* CASE 7 IS OUT */
             GO TO NOTSOURCE;
         /* CASE 8 IS LPT */
@@ -1329,11 +1360,43 @@ setpswd: procedure;
     dest.pwmode = dxfcb(12);
     end setpswd;
 
-SETUPDEST: PROCEDURE;
+SETUPDEST: PROCEDURE(LIST);
+    DECLARE (LIST,SAVED) BYTE;
+
+    CHECK$SOURCE: PROCEDURE;
+        DECLARE I BYTE;
+        IF ODEST.FCB(0) <> SOURCE.FCB(0) OR ODEST.USER <> SOURCE.USER THEN RETURN;
+        DO I = 1 TO FNSIZE;
+            IF (SOURCE.FCB(I) AND 7FH) <> (DEST.FCB(I) AND 7FH) THEN RETURN;
+            END;
+        call error(18,0,0,.dest);
+        END CHECK$SOURCE;
+
     call setduser;  /* destination user */
     call move(.odest,.dest,(frsize + nsize + 1));  /* save original dest */
     DHEX = EQUAL(.odest.fcb(fext),.('HEX$'));
-    CALL MOVEXT(.('$$$'));
+    /* Keep an explicit $$$ destination separate from the work file. */
+    if (dest.fcb(fext) and 7fh) = '$' and
+       (dest.fcb(fext+1) and 7fh) = '$' and
+       (dest.fcb(fext+2) and 7fh) = '$' then
+        call movext(.('$P$'));
+    else call movext(.('$$$'));
+    /* Check every input before reusing a work file, including later
+       members of a concatenation. SCAN leaves CBP at the delimiter. */
+    IF LIST THEN
+        DO; SAVED = CBP;
+        CALL SCAN(.SOURCE);
+        IF TYPE <> SPECL OR CHAR <> '=' THEN CALL FORMERR;
+        DO WHILE CHAR <> CR;
+            CALL SCAN(.SOURCE);
+            IF TYPE = FILE THEN CALL CHECK$SOURCE;
+            ELSE IF TYPE <> PERIPH THEN CALL FORMERR;
+            CALL SCAN(.SOURCE);
+            IF TYPE <> SPECL OR (CHAR <> ',' AND CHAR <> CR) THEN CALL FORMERR;
+            END;
+        CBP = SAVED;
+        END;
+    ELSE CALL CHECK$SOURCE;
     odest.fcb(6) = odest.fcb(6) or 80h;
     call open(.odest);  /* try to open destination file */
     if dcnt <> 255 and rol(odest.fcb(8),1) then
@@ -1355,15 +1418,14 @@ SETUPDEST: PROCEDURE;
         end;
 
     CALL DELETE(.DEST); /* REMOVE OLD $$$ FILE */
-    if dcnt = 255 and exten <> 0 then
-        /* cant delete temp file */
-        call error(18,exten,1,.dest);
+    if dcnt = 255 and exten <> 0 then call error(9,exten,ambig,.dest);
     CALL MAKE(.DEST); /* CREATE A NEW ONE */
     IF DCNT = 255 THEN
         if (exten and 0fh) = 0 then
             call error(17,0,1,.dest);  /* no directory space */
         else call error(9,exten,1,.dest);  /* make file error */
     call setcuser;  /* back to current user */
+    made = true;
     DEST.FCB(32),NDEST = 0;
     END SETUPDEST;
 
@@ -1410,6 +1472,7 @@ CLOSEDEST: PROCEDURE;
     CALL CLOSE(.DEST);
     IF DCNT = 255 THEN
         call error(14,exten,1,.dest);  /* CLOSE FILE */
+    made = false;  /* preserve completed scratch on installation failure */
     IF odcnt <> 255 THEN /* FILE EXISTS */
         DO;
         call close(.odest);
@@ -1436,6 +1499,7 @@ CLOSEDEST: PROCEDURE;
         END;
     CALL MOVE(.odest.fcb,.dest.fcb(16),16); /* READY FOR RENAME */
     CALL RENAME(.DEST);
+    if dcnt = 255 then call error(21,exten,0,.dest);
     /* set destination attributes same as source */
     odest.fcb(1) = (odest.fcb(1) and 07fh) or f1;
     odest.fcb(2) = (odest.fcb(2) and 07fh) or f2;
@@ -1502,7 +1566,7 @@ SIMPLECOPY: PROCEDURE;
         END REALEOF;
 
     CALL SIZE$MEMORY;
-    CALL SETUPDEST;
+    CALL SETUPDEST(FALSE);
     CALL SETUPSOURCE;
     /* FILES READY FOR DIRECT COPY */
     FASTCOPY = TRUE;
@@ -1651,6 +1715,7 @@ PIPENTRY:
     CUSER = GETUSER;  /* GET CURRENT USER */
     CDISK = getdisk;  /* GET CURRENT DISK */
     call errmode(255);  /* set return error mode */
+    made = false;
     eretry = 0;
 
   RETRY:
@@ -1731,7 +1796,7 @@ SIMPLECOM:
     DHEX = FALSE;
     IF TYPE = FILE THEN
         DO; /* DESTINATION IS A FILE, SAVE EXTENT NAME */
-        CALL SETUPDEST;
+        CALL SETUPDEST(TRUE);
         CHAR = 255;
         END;
     ELSE   /* PERIPHERAL NAME */
@@ -1759,6 +1824,7 @@ SIMPLECOM:
 
         SCOM = SCOM OR OBJ; /* MAY BE ABSOLUTE COPY */
         PSOURCE = CHAR + 1;
+        IF CHAR = RDR THEN CALL PRINT(.('Reading RDR: until Ctrl-Z',CR,LF,'$'));
         IF CHAR = NULP THEN CALL NULLS;
         ELSE IF CHAR = EOFP THEN
             CALL PUTDEST(ENDFILE);

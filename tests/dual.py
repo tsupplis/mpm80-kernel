@@ -28,6 +28,10 @@ def check(folder):
     for name in ('first', 'second'):
         (folder / name).write_bytes(name.encode() + b'\r\n\x1a')
         run(*copy, 'raw.img', name, '0:' + name + '.txt')
+    # Separate COMs keep both RDT sessions open in different banks.
+    for n in (0, 1):
+        (folder / 'step.com').write_bytes(bytes([0x3e, 0x2a + n, 0xc9]))  # MVI A,n / RET
+        run(*copy, 'raw.img', 'step.com', f'0:step{n}.com')
     lines = [f'row{i:02}' for i in range(32)]
     (folder / 'scroll').write_bytes(('\r\n'.join(lines) + '\r\n\x1a').encode())
     run(*copy, 'raw.img', 'scroll', '0:SCROLL.TXT')
@@ -105,6 +109,24 @@ def check(folder):
             banner = [row.rstrip() for row in page[start+1:start+4]]
             assert banner == ['', 'MP/M II V2.0', 'Copyright (C) 1981, Digital Research'], (n, banner)
         print('PASS both TMP banners start in column zero after a blank line', flush=True)
+        for n in (0, 1):
+            select(n)
+            con.command(f'rdt step{n}.com')
+            screen = con.wait('-', at_cursor=True)
+            assert '0180 0100' in screen, screen
+        for n, op in ((1, 'g100,102'), (0, 't1')):
+            select(n)
+            con.command(op)
+            con.wait('*0102')
+            con.wait('-', at_cursor=True)
+            con.command('x')
+            screen = con.wait('-', at_cursor=True)
+            state = screen.rsplit('-x', 1)[-1]
+            assert f'A={0x2a+n:02X}' in state and 'P=0102' in state and 'RET' in state, screen
+            con.command('g0')
+            con.wait('0A>', at_cursor=True)
+        print('PASS RDT stepped and stopped at a breakpoint in separate banks', flush=True)
+
         # The ROM returns the same scan for Alt+2 and Ctrl+Alt+2.
         # Neither Alt+2 nor the old Alt+F2 binding should leave console 0.
         con.send('key +Alt 2 -Alt')
@@ -238,7 +260,9 @@ def check_maintenance(folder):
         bank = start(1)
         request(1, 0x42, result=255)
         request(1, 0x43, data=pattern, result=255)
+        request(2, 0x70, result=255)
         request(2, 0)
+        request(2, 0x70, result=0xd1)
         request(2, 0x42, result=255)
         assert request(2, 0x71)[:3] == bytes([63, 33, 15])
         assert request(2, 0x72) == expected[2][:512]
@@ -297,6 +321,7 @@ def check_maintenance(folder):
         con.wait('0C>', at_cursor=True)
         bank = start(0, 'C')
         request(2, 0)
+        request(2, 0x70, result=0xd2)
         assert request(2, 0x72) == expected[2][:512]
         request(2, 0x73, 8, data=bytes(512), result=1)
         request(2, 1)

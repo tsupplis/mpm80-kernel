@@ -446,7 +446,7 @@ maint:	call	bkpkt
 	cmp	dl,2
 	jae	badreq
 	or	dl,80h
-	cmp	al,71h
+	cmp	al,70h		; owner may query the boot class before editing
 	jb	badreq
 	cmp	al,74h
 	ja	badreq

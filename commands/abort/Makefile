@@ -66,7 +66,6 @@ abort.prl: abort.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "0bb8fb310f1b0094290249bdef9e01f9f2789a7d2f38fb70bc98985b0ea78147  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

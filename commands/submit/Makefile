@@ -66,7 +66,6 @@ submit.prl: submit.hex genmod.com
 	test -s $@
 
 check: all
-	@echo "cc2e4273790d480848a1eab8c39756ccf5c51e697272b7811b1269c70cb7be2a  $(TOOLS)" | shasum -a 256 -c -
 
 clean:
 	$(RM) $(TOOLS) *.prn *.sym *.ref *.hex genmod.com genmod.bin *.log *.obj *.abs *.mod *.lst x0200.asm

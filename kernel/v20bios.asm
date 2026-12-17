@@ -8,9 +8,9 @@
 	jmp	status
 	jmp	conin
 	jmp	conout
-	jmp	conout	; list echoes to console
-	jmp	conout	; punch echoes to console
-	jmp	conin	; reader uses console
+	jmp	list
+	jmp	punch
+	jmp	reader
 	jmp	home
 	jmp	select
 	jmp	settrk
@@ -21,6 +21,7 @@
 	jmp	listst
 	jmp	sectran
 
+listst:	mvi	a,nlstst
 native:	db	0edh,0edh,natint	; NEC CALLN 82h
 	ret
 
@@ -30,8 +31,8 @@ conin:	mvi	a,nkey
 	jmp	native
 conout:	mvi	a,nputy
 	jmp	native
-listst:	mvi	a,0ffh
-	ret
+list:	mvi	a,nlist
+	jmp	native
 home:	lxi	b,0
 settrk:	mvi	a,ntrk
 	jmp	native
@@ -57,9 +58,9 @@ select:	mov	b,e	; BDOS login flag, bit 0 set on subsequent selects
 	rz
 	dcr	a
 	jz	flpdph
-	dcr	a
-	lxi	h,hddph
-	jmp	dphofs
+	; The two fixed DPHs immediately follow the four floppy DPHs.
+	adi	(hddph-dph)/16-1
+	mov	c,a
 flpdph:	mov	a,c
 	lxi	h,dph
 dphofs:	rlc
@@ -116,11 +117,11 @@ startclk: mvi	a,nstart
 stopclk: mvi	a,nstop
 	jmp	native
 
-; SYSTEMINIT supplies the direct warm boot entry in HL.
+; SYSTEMINIT supplies the warm boot entry in HL and breakpoint RST in C.
 init:	mvi	a,0c3h
 	sta	0
 	shld	1
-	mvi	a,nwarm	; copy the vector to both application banks
+	mvi	a,nwarm	; pass C through to initialize both banks
 	jmp	native
 
 ; Pass the bank hint in B and our directory buffer address in HL.
@@ -168,4 +169,9 @@ leave:	push	psw
 	call	native
 	pop	psw
 	ret
+
+punch:	mvi	a,npunch
+	jmp	native
+reader:	mvi	a,nreader
+	jmp	native
 	end

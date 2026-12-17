@@ -39,6 +39,7 @@ memory:	sub	ax,64
 	mov	cl,6
 	shl	ax,cl
 	call	bkinit
+	call	portini
 	call	dskini
 	call	bkget
 	cld
@@ -88,6 +89,16 @@ keepdrv:
 badcpu	db	13,10,'MP/M-80 requires a V20/V30.',13,10,0
 badram	db	13,10,'Banked MP/M-80 requires 256K RAM.',13,10,0
 
+ports:	cmp	al,nreader
+	je	receive
+	call	portio
+	jmp	done
+receive:
+	call	portio
+	mov	bp,sp
+	mov	8[bp],ax	; READER returns both status and data in HL
+	jmp	done
+
 ; The banked XIOS also selects the active 8080 segment with service 15.
 ; MP/M owns warm boot. Preserve BP (the 8080 stack) across ROM calls.
 trap:	sti
@@ -108,8 +119,10 @@ trap:	sti
 	je	conin
 	cmp	al,nput
 	je	conout
-	cmp	al,nsel
+	cmp	al,nlist
 	jb	reject
+	cmp	al,nlstst
+	jbe	ports
 	cmp	al,nwrit
 	jbe	disk
 	cmp	al,nbank

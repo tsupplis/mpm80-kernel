@@ -302,7 +302,7 @@ BDOS1:
 	ret
 BDOS2:
 	cpi ndf+1! jc OKdf ;func <= ndf
-	cpi 100! jc badfunc ;ndf < func < 100
+	cpi 100! jc devfunc ;private character services or bad function
 	cpi nxdf+1! jnc badfunc ;func > nxdf
     OKdf:
 	cpi chainf! jz chain

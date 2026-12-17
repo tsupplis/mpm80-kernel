@@ -1,0 +1,56 @@
+hdio: do;
+/* MP/M-80 private BDOS 51 adapter. The drive stays outside the DMA
+   packet so a sector transfer cannot change the reserved target. */
+declare tail byte external;
+declare selected byte;
+declare packet structure(sec byte, cyl byte, head byte, pad byte, payload(512) byte);
+mon1: procedure(f,a) external;
+    declare f byte, a address;
+end mon1;
+mon2: procedure(f,a) byte external;
+    declare f byte, a address;
+end mon2;
+
+/* Initialize explicitly so the PRL does not include zero-filled work areas. */
+hdinit: procedure public;
+    selected = 0ffh;
+end hdinit;
+
+hdopen: procedure(drive) byte public;
+    declare drive byte;
+    if selected <> 0ffh then return 0;
+    if mon2(51,drive) <> 0 then return 0;
+    selected = drive;
+    packet.pad = 0;
+    call mon1(26,.packet);
+    return 1;
+end hdopen;
+
+hdclose: procedure byte public;
+    if selected = 0ffh then return 1;
+    call mon1(26,.tail);
+    if mon2(51,100h+selected) <> 0 then return 0;
+    selected = 0ffh;
+    return 1;
+end hdclose;
+
+/* Convert cylinder and zero-based offset within it to ROM CHS. */
+hdpos: procedure(c,s,track) public;
+    declare (c,s) address, track byte;
+    packet.sec = shl(high(c),6) or (s mod track + 1);
+    packet.cyl = low(c);
+    packet.head = s / track;
+end hdpos;
+
+hdcall: procedure(op,p) byte public;
+    declare op byte, p address, status byte;
+    if selected = 0ffh then return 0ffh;
+    if op = 73h then call move(512,p,.packet.payload);
+    status = mon2(51,shl(double(op),8) or selected);
+    if status = 0 then do;
+        if op = 71h then call move(3,.packet.payload,p);
+        if op = 72h then call move(512,.packet.payload,p);
+    end;
+    return status;
+end hdcall;
+end hdio;

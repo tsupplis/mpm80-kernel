@@ -50,12 +50,12 @@ func5:
 	;write list character
 	call testlstatt
 	;write to list device if already attached
-	jz listf
+	jz putlst
 	;else must attach list device first
 	push b! push d
 		mvi c,attlst! call xdos
 	pop d! pop b
-	jmp listf
+	jmp putlst
 ;
 func6:
 	;direct console i/o - 0ffh = read/status
@@ -638,9 +638,27 @@ patch$size equ	80
 	ds	patch$size
 patch:
 	org	(((patch-base)+255) AND 0ff00h)-patch$size
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-	dw	0,0,0,0,0,0,0,0
+; BDOS 5 retains list ownership while a busy printer settles. Delay
+; through XDOS so other processes run. Never repeat an accepted byte.
+putlst:	mvi b,18
+lsttry:	call listf! cpi 1! jnz devret
+	push b! push d
+	lxi d,1! mvi c,141! call xdos
+	pop d! pop b
+	dcr b! jnz lsttry
+	mvi a,0ffh
+devret:	mov l,a! mvi h,0! ret
+
+; Private BDOS 52. Keep polling outside MXDisk and leave MP/M raw
+; console calls 3 and 4 alone. READER returns data and status in HL.
+devfunc:
+	cpi 52! jnz badfunc
+	mov a,d! ora a! jz readerf
+	dcr a! jnz devsts
+	mov c,e! call punchf! jmp devret
+devsts:	dcr a! jnz badfunc
+	mov d,e! call liststf! jmp devret
+	ds patch$size-($-putlst)
 
 ;
 ;	bios external jump table

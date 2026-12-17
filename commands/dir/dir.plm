@@ -295,17 +295,24 @@ parse$option: procedure;
         if dirbuf(1) = 'S' then
             incl$sys = true;
         else if dirbuf(1) = 'G' then do;
-            if dirbuf(3) <> ' ' then
-                temp = dirbuf(3) - '0' + 10;
-            else if dirbuf(2) <> ' ' then
-                temp = dirbuf(2) - '0';
-            if temp < 16 then do;
-                call set$user$code(user:=temp);
-                new$user = true;
+            /* G accepts one or two decimal digits in the range 0..15. */
+            temp = dirbuf(2) - '0';
+            if temp > 9 or dirbuf(4) <> ' ' or dirbuf(9) <> ' ' then
+                goto bad$user;
+            if dirbuf(3) <> ' ' then do;
+                if (dirbuf(3) - '0') > 9 then goto bad$user;
+                temp = temp * 10 + (dirbuf(3) - '0');
+                if temp > 15 then goto bad$user;
                 end;
+            call set$user$code(user:=temp);
+            new$user = true;
             end;
         end;
     parse$fn.fcb$adr = .fcb;
+    return;
+bad$user:
+    call print$buf (.(0dh,0ah,'Invalid user number','$'));
+    call terminate;
     end parse$option;
 
 
