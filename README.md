@@ -3,6 +3,12 @@
 This port boots Digital Research MP/M II directly on an IBM PC or XT.
 The kernel and all 34 MP/M commands build from source. The distribution includes three pairs of disk images.
 
+This is a fun project trying to resolve the architecture mismatch of the hardware banking of MPM with a PC architecture and V20... It works but very slowly due to memory sharing by replication between banks (already reduced to 4K):
+
+- Ownership: eliminate unnecessary replication.
+- Lifecycle: eliminate initialization-only replication.
+- Change tracking: eliminate unchanged replication.
+
 ## Synopsis
 
 - MP/M-80 runs in the V20/V30's 8080 mode and requires at least 256 KiB of RAM.
